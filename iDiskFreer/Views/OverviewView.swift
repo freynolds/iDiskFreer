@@ -76,9 +76,14 @@ struct OverviewView: View {
                     }
                 }
 
+                if let error = store.filesError {
+                    Section {
+                        CopyableErrorView(title: "Files error", message: error)
+                    }
+                }
+
                 Section("This version") {
-                    Text("Read-only inventory. iDiskFreer does not delete, move, or recompress photos or files.")
-                    Text("Recompressing a large video and replacing the original is a later feature.")
+                    Text("You can preview items and delete the ones you select. Recompressing a large video and replacing the original is a later feature.")
                         .foregroundStyle(.secondary)
                 }
             }

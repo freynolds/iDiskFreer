@@ -2,59 +2,110 @@ import SwiftUI
 
 struct ItemDetailView: View {
     let item: InventoryItem
+    @Environment(InventoryStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmDelete = false
 
     var body: some View {
-        List {
-            Section {
-                HStack {
-                    Spacer()
-                    if let identifier = item.photoLocalIdentifier {
-                        PhotoThumbnailView(localIdentifier: identifier)
-                            .scaleEffect(2)
-                            .frame(width: 88, height: 88)
-                    } else {
-                        Image(systemName: item.kind.systemImage)
-                            .font(.largeTitle)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Preview")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 16)
+                    MediaPreviewView(item: item)
+                }
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Inventory")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                    detailRow("Name", item.name)
+                    detailRow("Source", item.source.title)
+                    detailRow("Type", item.kind.title)
+                    detailRow("Size", item.formattedSize)
+                    if let createdAt = item.createdAt {
+                        detailRow("Created", createdAt.formatted(date: .abbreviated, time: .shortened))
                     }
-                    Spacer()
+                    if let modifiedAt = item.modifiedAt {
+                        detailRow("Modified", modifiedAt.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    if let dimensions = item.dimensionsLabel {
+                        detailRow("Dimensions", dimensions)
+                    }
+                    if let duration = item.duration {
+                        detailRow("Duration", duration.formatted(.number.precision(.fractionLength(1))) + " s")
+                    }
+                    if item.isFavorite {
+                        detailRow("Favorite", "Yes")
+                    }
+                    if item.source == .files {
+                        detailRow("Availability", item.cloudAvailability.title)
+                    }
+                    if let path = item.relativePath {
+                        detailRow("Path", path)
+                    }
                 }
-                .listRowBackground(Color.clear)
-            }
 
-            Section("Inventory") {
-                LabeledContent("Name", value: item.name)
-                LabeledContent("Source", value: item.source.title)
-                LabeledContent("Type", value: item.kind.title)
-                LabeledContent("Size", value: item.formattedSize)
-                if let createdAt = item.createdAt {
-                    LabeledContent("Created", value: createdAt.formatted(date: .abbreviated, time: .shortened))
+                if let error = store.deleteError {
+                    CopyableErrorView(title: "Delete failed", message: error)
+                        .padding(.horizontal, 16)
                 }
-                if let modifiedAt = item.modifiedAt {
-                    LabeledContent("Modified", value: modifiedAt.formatted(date: .abbreviated, time: .shortened))
-                }
-                if let dimensions = item.dimensionsLabel {
-                    LabeledContent("Dimensions", value: dimensions)
-                }
-                if let duration = item.duration {
-                    LabeledContent("Duration", value: duration.formatted(.number.precision(.fractionLength(1))) + " s")
-                }
-                if item.isFavorite {
-                    LabeledContent("Favorite", value: "Yes")
-                }
-                if item.source == .files {
-                    LabeledContent("Availability", value: item.cloudAvailability.title)
-                }
-                if let path = item.relativePath {
-                    LabeledContent("Path", value: path)
-                }
-            }
 
-            Section {
-                Text("This version is read-only. Use Photos or Files if you decide to remove something.")
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    Button("Delete", role: .destructive) {
+                        confirmDelete = true
+                    }
+                    .disabled(store.isDeleting)
+                    Text(deleteFootnote)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16)
             }
+            .padding(.vertical, 12)
         }
+        .background(Color(.systemGroupedBackground))
         .navigationTitle(item.name)
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(deleteTitle, isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                Task {
+                    await store.deleteItems([item])
+                    if store.deleteError == nil {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private func detailRow(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+            Spacer()
+            Text(value)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    private var deleteTitle: String {
+        item.source == .photos
+            ? "Delete this item from Photos?"
+            : "Delete this file?"
+    }
+
+    private var deleteFootnote: String {
+        if item.source == .photos {
+            return "Photos moves deleted items to Recently Deleted. Space is fully freed after Recently Deleted is emptied."
+        }
+        return "This removes the file from the chosen folder, including iCloud Drive if that is where it lives."
     }
 }

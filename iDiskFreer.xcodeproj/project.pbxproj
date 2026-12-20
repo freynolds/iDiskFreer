@@ -8,9 +8,12 @@
 
 /* Begin PBXBuildFile section */
 		05306C55A971447030DA171E /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E1950EF58A22A8EF4480BDF /* RootView.swift */; };
+		1A6A9C10FB4526F2914144AC /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 735DB9AB9EE70900178B7A62 /* AppLog.swift */; };
 		36DB2F3BE9BB4548188572AA /* ItemDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07748D1804339926CAA30365 /* ItemDetailView.swift */; };
 		425D4A90C1E2A2E02D33356F /* InventoryQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 564293A7791098908315A783 /* InventoryQuery.swift */; };
+		529B27107CCECAC3315C06E9 /* CopyableErrorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94B7A9A024054CAC34E53EFC /* CopyableErrorView.swift */; };
 		52BAAE4DA87F264527077E9A /* PhotoThumbnailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DF5E5A6FB67C23516ABADCA /* PhotoThumbnailView.swift */; };
+		689D4DF17B2B1B700BE0DC98 /* MediaPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F173774E1095F24D1E91CBCF /* MediaPreviewView.swift */; };
 		6DBEF46DECB620555D6E8D6D /* PhotosInventoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEFFF484CF234088A0A461D1 /* PhotosInventoryView.swift */; };
 		749F024B4CF43FCDE3D59515 /* OverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38129525457B28FE47730EF3 /* OverviewView.swift */; };
 		7FEE4233C7F4DA69E15020A7 /* iDiskFreerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 796DB049DFD81B3744EDD7B1 /* iDiskFreerApp.swift */; };
@@ -50,23 +53,28 @@
 		3D9077730485C07892BB60A7 /* iDiskFreerTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = iDiskFreerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		564293A7791098908315A783 /* InventoryQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryQuery.swift; sourceTree = "<group>"; };
 		60AA3F682C51A4F23F99B13A /* InventoryFilterBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryFilterBar.swift; sourceTree = "<group>"; };
+		735DB9AB9EE70900178B7A62 /* AppLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLog.swift; sourceTree = "<group>"; };
 		796DB049DFD81B3744EDD7B1 /* iDiskFreerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iDiskFreerApp.swift; sourceTree = "<group>"; };
 		86DE2441428305704A2CDADF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8801D11A446DF7A6244C9D57 /* DeviceStorageService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceStorageService.swift; sourceTree = "<group>"; };
 		8BF10F4B77F1BEED46A4C7B8 /* InventoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryStore.swift; sourceTree = "<group>"; };
+		94B7A9A024054CAC34E53EFC /* CopyableErrorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyableErrorView.swift; sourceTree = "<group>"; };
 		BEFFF484CF234088A0A461D1 /* PhotosInventoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosInventoryView.swift; sourceTree = "<group>"; };
 		D501DA8A8AACC81FD8ECC545 /* InventoryRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryRow.swift; sourceTree = "<group>"; };
 		F07A7CA5AAEBD9AA005634F3 /* InventoryQueryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryQueryTests.swift; sourceTree = "<group>"; };
+		F173774E1095F24D1E91CBCF /* MediaPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreviewView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
 		0B3A37916DAB389B467C1BEE /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				94B7A9A024054CAC34E53EFC /* CopyableErrorView.swift */,
 				142148709A4163775F58696B /* FilesInventoryView.swift */,
 				60AA3F682C51A4F23F99B13A /* InventoryFilterBar.swift */,
 				D501DA8A8AACC81FD8ECC545 /* InventoryRow.swift */,
 				07748D1804339926CAA30365 /* ItemDetailView.swift */,
+				F173774E1095F24D1E91CBCF /* MediaPreviewView.swift */,
 				38129525457B28FE47730EF3 /* OverviewView.swift */,
 				BEFFF484CF234088A0A461D1 /* PhotosInventoryView.swift */,
 				2DF5E5A6FB67C23516ABADCA /* PhotoThumbnailView.swift */,
@@ -92,6 +100,7 @@
 		2725DA9B2A688E77C8D02D02 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				735DB9AB9EE70900178B7A62 /* AppLog.swift */,
 				8801D11A446DF7A6244C9D57 /* DeviceStorageService.swift */,
 				1223CD39236A451FDFA6AD30 /* DriveInventoryService.swift */,
 				05CD3EA57DEE7D36D06E7538 /* PhotosInventoryService.swift */,
@@ -226,6 +235,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1A6A9C10FB4526F2914144AC /* AppLog.swift in Sources */,
+				529B27107CCECAC3315C06E9 /* CopyableErrorView.swift in Sources */,
 				C5B3F8C1BC9C694A4E4E0A50 /* DeviceStorageService.swift in Sources */,
 				B0677188C4073E1B3D3F5C64 /* DriveInventoryService.swift in Sources */,
 				93DE9E93E987844F67BAD1E2 /* FilesInventoryView.swift in Sources */,
@@ -235,6 +246,7 @@
 				BE2BAB1D459795C768474EB1 /* InventoryRow.swift in Sources */,
 				830FE1FBB40959F9804696EB /* InventoryStore.swift in Sources */,
 				36DB2F3BE9BB4548188572AA /* ItemDetailView.swift in Sources */,
+				689D4DF17B2B1B700BE0DC98 /* MediaPreviewView.swift in Sources */,
 				749F024B4CF43FCDE3D59515 /* OverviewView.swift in Sources */,
 				52BAAE4DA87F264527077E9A /* PhotoThumbnailView.swift in Sources */,
 				9A5E26CBE89B2C672280CD62 /* PhotosInventoryService.swift in Sources */,
@@ -339,7 +351,7 @@
 				INFOPLIST_FILE = iDiskFreer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = iDiskFreer;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "iDiskFreer reads your photo library so it can list photos and videos by size, type, and date. This version never deletes or changes anything.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "iDiskFreer lists photos and videos by size, type, and date, shows a low-quality preview, and deletes items only after you confirm.";
 				INFOPLIST_KEY_PHPhotoLibraryPreventAutomaticLimitedAccessAlert = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -460,7 +472,7 @@
 				INFOPLIST_FILE = iDiskFreer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = iDiskFreer;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "iDiskFreer reads your photo library so it can list photos and videos by size, type, and date. This version never deletes or changes anything.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "iDiskFreer lists photos and videos by size, type, and date, shows a low-quality preview, and deletes items only after you confirm.";
 				INFOPLIST_KEY_PHPhotoLibraryPreventAutomaticLimitedAccessAlert = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

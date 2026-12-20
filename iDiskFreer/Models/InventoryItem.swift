@@ -102,6 +102,7 @@ struct InventoryItem: Identifiable, Hashable, Sendable {
     let cloudAvailability: CloudAvailability
     let relativePath: String?
     let photoLocalIdentifier: String?
+    let fileURLString: String?
 
     var sortDate: Date {
         modifiedAt ?? createdAt ?? .distantPast

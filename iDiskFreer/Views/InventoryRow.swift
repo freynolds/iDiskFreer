@@ -2,9 +2,16 @@ import SwiftUI
 
 struct InventoryRow: View {
     let item: InventoryItem
+    var isSelecting = false
+    var isSelected = false
 
     var body: some View {
         HStack(spacing: 12) {
+            if isSelecting {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .font(.title3)
+            }
             thumbnail
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)

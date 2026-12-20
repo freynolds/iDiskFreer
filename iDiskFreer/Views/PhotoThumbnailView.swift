@@ -2,19 +2,6 @@ import Photos
 import SwiftUI
 import UIKit
 
-private final class ResumeOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var didResume = false
-
-    func run(_ body: () -> Void) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !didResume else { return }
-        didResume = true
-        body()
-    }
-}
-
 struct PhotoThumbnailView: View {
     let localIdentifier: String
     @State private var image: UIImage?

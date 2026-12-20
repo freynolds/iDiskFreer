@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 struct FilesInventoryView: View {
     @Environment(InventoryStore.self) private var store
     @State private var isPickingFolder = false
+    @State private var isSelecting = false
+    @State private var selectedIDs: Set<String> = []
+    @State private var confirmDelete = false
 
     var body: some View {
         @Bindable var store = store
@@ -17,6 +20,7 @@ struct FilesInventoryView: View {
                         LabeledContent("Chosen folder", value: name)
                     }
                     Button(store.selectedFolderName == nil ? "Choose folder" : "Choose a different folder") {
+                        store.log.info("Choose folder tapped")
                         isPickingFolder = true
                     }
                     if store.selectedFolderName != nil {
@@ -26,6 +30,8 @@ struct FilesInventoryView: View {
                         .disabled(store.isScanningFiles)
                         Button("Forget folder", role: .destructive) {
                             store.clearFolder()
+                            selectedIDs.removeAll()
+                            isSelecting = false
                         }
                     }
                 }
@@ -46,7 +52,13 @@ struct FilesInventoryView: View {
 
                     if let error = store.filesError {
                         Section {
-                            Text(error).foregroundStyle(.red)
+                            CopyableErrorView(title: "Files error", message: error)
+                        }
+                    }
+
+                    if let error = store.deleteError {
+                        Section {
+                            CopyableErrorView(title: "Delete failed", message: error)
                         }
                     }
 
@@ -64,23 +76,61 @@ struct FilesInventoryView: View {
                                 .foregroundStyle(.secondary)
                         } else {
                             ForEach(store.filteredFileItems) { item in
-                                NavigationLink(value: item) {
-                                    InventoryRow(item: item)
-                                }
+                                fileRow(item)
                             }
                         }
                     }
                 } else if let error = store.filesError {
                     Section {
-                        Text(error).foregroundStyle(.red)
+                        CopyableErrorView(title: "Files error", message: error)
                     }
                 }
+
+                DebugLogSection(log: store.log)
             }
             .navigationTitle("Files")
             .navigationDestination(for: InventoryItem.self) { item in
                 ItemDetailView(item: item)
             }
             .searchable(text: $store.filesQuery.searchText, prompt: "Name or path")
+            .toolbar {
+                if store.selectedFolderName != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(isSelecting ? "Cancel" : "Select") {
+                            isSelecting.toggle()
+                            if !isSelecting {
+                                selectedIDs.removeAll()
+                            }
+                        }
+                    }
+                    if isSelecting {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Delete", role: .destructive) {
+                                confirmDelete = true
+                            }
+                            .disabled(selectedIDs.isEmpty || store.isDeleting)
+                        }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if isSelecting {
+                    Text("\(selectedIDs.count) selected")
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity)
+                        .padding(8)
+                        .background(.bar)
+                }
+            }
+            .confirmationDialog(
+                "Delete \(selectedIDs.count) files?",
+                isPresented: $confirmDelete,
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    Task { await deleteSelected() }
+                }
+            }
             .fileImporter(
                 isPresented: $isPickingFolder,
                 allowedContentTypes: [.folder],
@@ -88,11 +138,16 @@ struct FilesInventoryView: View {
             ) { result in
                 switch result {
                 case .success(let urls):
+                    store.log.info("fileImporter success count=\(urls.count) urls=\(urls.map(\.absoluteString).joined(separator: ", "))")
                     if let url = urls.first {
                         store.rememberFolder(url)
+                    } else {
+                        store.filesError = "The folder picker returned no folder."
+                        store.log.error("fileImporter returned an empty URL list")
                     }
                 case .failure(let error):
-                    store.filesError = error.localizedDescription
+                    store.filesError = ErrorText.detailed(error, context: "Folder picker failed")
+                    store.log.error(error, context: "fileImporter failed")
                 }
             }
             .task {
@@ -100,6 +155,39 @@ struct FilesInventoryView: View {
                     await store.scanSelectedFolder()
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func fileRow(_ item: InventoryItem) -> some View {
+        if isSelecting {
+            Button {
+                toggle(item.id)
+            } label: {
+                InventoryRow(item: item, isSelecting: true, isSelected: selectedIDs.contains(item.id))
+            }
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: item) {
+                InventoryRow(item: item)
+            }
+        }
+    }
+
+    private func toggle(_ id: String) {
+        if selectedIDs.contains(id) {
+            selectedIDs.remove(id)
+        } else {
+            selectedIDs.insert(id)
+        }
+    }
+
+    private func deleteSelected() async {
+        let items = store.fileItems.filter { selectedIDs.contains($0.id) }
+        await store.deleteItems(items)
+        if store.deleteError == nil {
+            selectedIDs.removeAll()
+            isSelecting = false
         }
     }
 

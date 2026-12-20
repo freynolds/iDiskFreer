@@ -26,6 +26,11 @@ final class InventoryStore {
     var lastFilesScan: Date?
     var selectedFolderName: String?
 
+    var isDeleting = false
+    var deleteError: String?
+
+    let log = AppLog.shared
+
     private var photosScanTask: Task<Void, Never>?
     private var filesScanTask: Task<Void, Never>?
     private let bookmarkDefaultsKey = "iDiskFreer.driveFolderBookmark"
@@ -45,6 +50,7 @@ final class InventoryStore {
 
     init() {
         selectedFolderName = UserDefaults.standard.string(forKey: folderNameDefaultsKey)
+        log.info("InventoryStore started folder=\(selectedFolderName ?? "none")")
     }
 
     func refreshAccessAndStorage() {
@@ -54,6 +60,7 @@ final class InventoryStore {
 
     func requestPhotosAccess() async {
         photosAccess = await PhotosInventoryService.requestAccess()
+        log.info("Photos access result=\(photosAccess.rawValue)")
         if photosAccess.canReadLibrary {
             await scanPhotos()
         }
@@ -76,10 +83,12 @@ final class InventoryStore {
                 }
                 self.photoItems = items
                 self.lastPhotosScan = .now
+                self.log.info("Photos scan finished count=\(items.count)")
             } catch is CancellationError {
-                // A newer scan replaced this one.
+                self.log.info("Photos scan cancelled")
             } catch {
-                self.photosError = error.localizedDescription
+                self.photosError = ErrorText.detailed(error, context: "Photos scan failed")
+                self.log.error(error, context: "Photos scan failed")
             }
             self.isScanningPhotos = false
         }
@@ -109,6 +118,7 @@ final class InventoryStore {
     }
 
     func rememberFolder(_ url: URL) {
+        log.info("rememberFolder url=\(url.absoluteString)")
         do {
             let bookmark = try DriveInventoryService.makeBookmark(for: url)
             UserDefaults.standard.set(bookmark.bookmarkData, forKey: bookmarkDefaultsKey)
@@ -117,13 +127,15 @@ final class InventoryStore {
             filesError = nil
             Task { await scanSelectedFolder() }
         } catch {
-            filesError = error.localizedDescription
+            filesError = ErrorText.detailed(error, context: "Could not keep access to the chosen folder")
+            log.error(error, context: "rememberFolder failed")
         }
     }
 
     func scanSelectedFolder() async {
         guard let data = UserDefaults.standard.data(forKey: bookmarkDefaultsKey) else {
             filesError = "Choose a folder first."
+            log.error("scanSelectedFolder missing bookmark")
             return
         }
 
@@ -131,6 +143,7 @@ final class InventoryStore {
         isScanningFiles = true
         filesError = nil
         filesScanProgress = DriveScanProgress(completed: 0, currentName: selectedFolderName ?? "Folder")
+        log.info("scanSelectedFolder start name=\(selectedFolderName ?? "Folder") bookmarkBytes=\(data.count)")
 
         let bookmark = DriveFolderBookmark(
             displayName: selectedFolderName ?? "Folder",
@@ -148,10 +161,12 @@ final class InventoryStore {
                 }
                 self.fileItems = items
                 self.lastFilesScan = .now
+                self.log.info("scanSelectedFolder finished count=\(items.count)")
             } catch is CancellationError {
-                // A newer scan replaced this one.
+                self.log.info("scanSelectedFolder cancelled")
             } catch {
-                self.filesError = error.localizedDescription
+                self.filesError = ErrorText.detailed(error, context: "Folder scan failed")
+                self.log.error(error, context: "scanSelectedFolder failed")
             }
             self.isScanningFiles = false
         }
@@ -169,5 +184,56 @@ final class InventoryStore {
         filesError = nil
         filesScanProgress = nil
         isScanningFiles = false
+        log.info("Forgot chosen folder")
+    }
+
+    func resolvedFolderURL() throws -> URL {
+        guard let data = UserDefaults.standard.data(forKey: bookmarkDefaultsKey) else {
+            throw DriveInventoryError.accessDenied
+        }
+        return try DriveInventoryService.resolve(
+            DriveFolderBookmark(displayName: selectedFolderName ?? "Folder", bookmarkData: data)
+        )
+    }
+
+    func deleteItems(_ items: [InventoryItem]) async {
+        guard !items.isEmpty else { return }
+        isDeleting = true
+        deleteError = nil
+        log.info("deleteItems count=\(items.count)")
+
+        let photoIDs = items.compactMap(\.photoLocalIdentifier)
+        let filePaths = items.compactMap { item -> String? in
+            item.source == .files ? item.relativePath : nil
+        }
+
+        do {
+            if !photoIDs.isEmpty {
+                try await PhotosInventoryService.deleteAssets(localIdentifiers: photoIDs)
+                let removed = Set(photoIDs)
+                photoItems.removeAll { item in
+                    guard let identifier = item.photoLocalIdentifier else { return false }
+                    return removed.contains(identifier)
+                }
+                log.info("Deleted Photos assets count=\(photoIDs.count)")
+            }
+
+            if !filePaths.isEmpty {
+                let folderURL = try resolvedFolderURL()
+                try DriveInventoryService.deleteFiles(folderURL: folderURL, relativePaths: filePaths)
+                let removed = Set(filePaths)
+                fileItems.removeAll { item in
+                    guard let path = item.relativePath else { return false }
+                    return removed.contains(path)
+                }
+                log.info("Deleted files count=\(filePaths.count)")
+            }
+            deviceStorage = DeviceStorageService.currentSnapshot()
+        } catch {
+            deleteError = ErrorText.detailed(error, context: "Delete failed")
+            log.error(error, context: "deleteItems failed")
+        }
+
+        isDeleting = false
     }
 }

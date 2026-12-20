@@ -101,7 +101,8 @@ struct InventoryQueryTests {
             isFavorite: false,
             cloudAvailability: .unknown,
             relativePath: path,
-            photoLocalIdentifier: nil
+            photoLocalIdentifier: nil,
+            fileURLString: nil
         )
     }
 }

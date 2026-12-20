@@ -1,8 +1,6 @@
 # iDiskFreer
 
-iDiskFreer is a native iPhone and iPad app that helps you see where storage is going in Photos and in files you choose from the Files app, including iCloud Drive folders. The first version is a **read-only inventory**. It lists items and lets you sort and filter by size, type, date, and name so the largest savings are easy to spot.
-
-This version does **not** delete, move, edit, or recompress anything.
+iDiskFreer is a native iPhone and iPad app that helps you see where storage is going in Photos and in files you choose from the Files app, including iCloud Drive folders. It lists items, sorts and filters them by size, type, date, and name, shows a low-quality preview, and can delete items you select.
 
 ## What this version does
 
@@ -11,6 +9,10 @@ This version does **not** delete, move, edit, or recompress anything.
 - Shows device capacity and free space for the iPhone itself.
 - Sorts and filters by size, type, date, and name.
 - Summarizes known size by type and lists the largest items.
+- Opens a low-quality preview of a photo or video without asking Photos for the original file.
+- Selects one or more items and deletes them after confirmation.
+
+Photos deletions go to Recently Deleted. iOS does not let a third-party app empty Recently Deleted, so the space is fully freed only after that album is emptied.
 
 ## What iOS allows
 
@@ -20,13 +22,15 @@ A third-party app can read the Photos library only after the user grants access.
 
 On iOS 27, PhotoKit can report a resource size through the public `PHAssetResource.dataSize` property. That size can be unknown for some items. iDiskFreer does not download iCloud originals just to measure them, and it does not use private file-size APIs.
 
+For preview, PhotoKit is asked first for a smaller image or a fast video representation, such as a 360p stream, when the original is only in iCloud. If that representation is unavailable, the app asks for an opportunistic preview instead of the original file. If a higher-quality copy is already on the device, Photos may show that instead.
+
 The app cannot:
 
 - Read the iCloud storage quota
 - See photos the user did not grant, including items outside a limited-library selection
-- Empty Recently Deleted or change the library
+- Empty Recently Deleted
 
-PhotoKit asks for read/write library authorization even though this version only reads. iOS does not offer a read-only Photos grant for a full library inventory.
+PhotoKit asks for read/write library authorization because this version can delete items the user confirms.
 
 ### iCloud Drive
 
@@ -35,18 +39,21 @@ A third-party iOS app **cannot browse all of iCloud Drive**. Apple’s sandbox o
 - Folders and files the user picks in the system Files picker
 - Files in the app’s own iCloud container, which iDiskFreer does not use for this inventory
 
-After you choose a folder, iDiskFreer keeps a security-scoped bookmark so it can scan that folder again. It can read file metadata such as name, type, dates, and size, including many iCloud items that are not downloaded. It still cannot:
+After you choose a folder, iDiskFreer keeps a security-scoped bookmark so it can scan that folder again. It can read file metadata such as name, type, dates, and size, including many iCloud items that are not downloaded. Preview uses a thumbnail when the full file is only in iCloud, so the original is not downloaded just to look at it.
+
+The app still cannot:
 
 - List the whole iCloud Drive without a folder grant
 - See other apps’ private containers unless you pick them
 - Read the iCloud storage quota or the Settings storage breakdown
-- Delete or change files
 
 On My iPhone folders can be chosen the same way. The Files tab is a folder inventory, not a full-disk scan.
 
+If Files fails, the Files tab shows a copyable error and a debug log. Copy that log when reporting a problem.
+
 ## Later feature
 
-Recompressing a large video and replacing the original is out of scope for this first version. Example of the later work: a 4K 60 fps video of about 2 GB reduced to a good-quality 1080p file of about 500 MB, freeing space on the phone and in iCloud.
+Recompressing a large video and replacing the original is out of scope for this version. Example of the later work: a 4K 60 fps video of about 2 GB reduced to a good-quality 1080p file of about 500 MB, freeing space on the phone and in iCloud.
 
 ## Requirements
 
@@ -68,6 +75,7 @@ On first launch:
 1. Open the **Photos** tab and allow access. Full access gives a complete library inventory. Limited access inventories only the items you select.
 2. Open the **Files** tab and choose a folder. Pick an iCloud Drive folder if you want that part of iCloud inventoried.
 3. Use the **Overview** tab to see size by type and the largest items.
+4. Open an item to preview it, or tap **Select** to delete several items at once.
 
 The simulator often has a small sample photo library and may not be signed into iCloud. Use a device signed into iCloud to check a real Photos library and iCloud Drive folders.
 

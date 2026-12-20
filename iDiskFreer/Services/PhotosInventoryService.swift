@@ -87,8 +87,21 @@ enum PhotosInventoryService {
             isFavorite: asset.isFavorite,
             cloudAvailability: .unknown,
             relativePath: nil,
-            photoLocalIdentifier: asset.localIdentifier
+            photoLocalIdentifier: asset.localIdentifier,
+            fileURLString: nil
         )
+    }
+
+    static func deleteAssets(localIdentifiers: [String]) async throws {
+        let fetch = PHAsset.fetchAssets(withLocalIdentifiers: localIdentifiers, options: nil)
+        var assets: [PHAsset] = []
+        fetch.enumerateObjects { asset, _, _ in
+            assets.append(asset)
+        }
+        guard !assets.isEmpty else { return }
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.deleteAssets(assets as NSArray)
+        }
     }
 
     private static func kind(for asset: PHAsset) -> InventoryKind {
