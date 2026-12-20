@@ -41,7 +41,7 @@
 		07748D1804339926CAA30365 /* ItemDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemDetailView.swift; sourceTree = "<group>"; };
 		1223CD39236A451FDFA6AD30 /* DriveInventoryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveInventoryService.swift; sourceTree = "<group>"; };
 		142148709A4163775F58696B /* FilesInventoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesInventoryView.swift; sourceTree = "<group>"; };
-		2985EBF6FC238FA3F3B2D2CE /* iDiskFreer.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iDiskFreer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2985EBF6FC238FA3F3B2D2CE /* iDiskFreer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = iDiskFreer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2DF5E5A6FB67C23516ABADCA /* PhotoThumbnailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoThumbnailView.swift; sourceTree = "<group>"; };
 		2E1950EF58A22A8EF4480BDF /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		302C625EFC51E12F1C2E667F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -189,8 +189,6 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
-				TargetAttributes = {
-				};
 			};
 			buildConfigurationList = 8D713CF3BE2515B3BD43D3E6 /* Build configuration list for PBXProject "iDiskFreer" */;
 			developmentRegion = en;
@@ -336,6 +334,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = E563P364EP;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = iDiskFreer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = iDiskFreer;
@@ -456,6 +455,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = E563P364EP;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = iDiskFreer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = iDiskFreer;
