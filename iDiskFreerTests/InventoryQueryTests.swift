@@ -105,4 +105,17 @@ struct InventoryQueryTests {
             fileURLString: nil
         )
     }
+
+    @Test func fileURLPreservesQuotesColonsAccentsAndTrailingSpaces() {
+        let folder = URL(fileURLWithPath: "/tmp/Videos mama", isDirectory: true)
+        let names = [
+            "Clase 21 \"Compasión\".mkv",
+            "Reto de Meditación : 07 de Agosto .mkv",
+        ]
+        for name in names {
+            let url = DriveInventoryService.fileURL(folderURL: folder, relativePath: name)
+            #expect(url.lastPathComponent == name)
+            #expect(DriveInventoryService.relativePath(of: url, base: folder) == name)
+        }
+    }
 }

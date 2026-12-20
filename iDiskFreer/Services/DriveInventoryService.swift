@@ -32,6 +32,21 @@ enum DriveInventoryError: LocalizedError {
 }
 
 enum DriveInventoryService {
+    private static let resourceKeys: [URLResourceKey] = [
+        .isRegularFileKey,
+        .isDirectoryKey,
+        .isPackageKey,
+        .fileSizeKey,
+        .totalFileSizeKey,
+        .totalFileAllocatedSizeKey,
+        .creationDateKey,
+        .contentModificationDateKey,
+        .contentTypeKey,
+        .isUbiquitousItemKey,
+        .ubiquitousItemDownloadingStatusKey,
+        .nameKey,
+    ]
+
     static func makeBookmark(for folderURL: URL) throws -> DriveFolderBookmark {
         AppLog.nonisolatedInfo("makeBookmark start url=\(folderURL.absoluteString) path=\(folderURL.path)")
         let accessed = folderURL.startAccessingSecurityScopedResource()
@@ -99,42 +114,9 @@ enum DriveInventoryService {
         folderURL: URL,
         progress: @escaping @Sendable (DriveScanProgress) -> Void
     ) async throws -> [InventoryItem] {
-        try Task.checkCancellation()
-        AppLog.nonisolatedInfo("scan start url=\(folderURL.absoluteString)")
-
-        let accessed = folderURL.startAccessingSecurityScopedResource()
-        AppLog.nonisolatedInfo("scan startAccessing=\(accessed)")
-        defer {
-            if accessed {
-                folderURL.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        do {
-            return try enumerate(folderURL: folderURL, progress: progress)
-        } catch {
-            AppLog.nonisolatedError(error, context: "scan enumerate failed, retrying with NSFileCoordinator")
-        }
-
-        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[InventoryItem], Error>) in
-            var coordinatorError: NSError?
-            var resumed = false
-            NSFileCoordinator().coordinate(readingItemAt: folderURL, options: [], error: &coordinatorError) { readableURL in
-                do {
-                    let items = try enumerate(folderURL: readableURL, progress: progress)
-                    resumed = true
-                    continuation.resume(returning: items)
-                } catch {
-                    resumed = true
-                    continuation.resume(throwing: error)
-                }
-            }
-            if !resumed {
-                let error: Error = coordinatorError ?? DriveInventoryError.accessDenied
-                AppLog.nonisolatedError(error, context: "scan NSFileCoordinator failed")
-                continuation.resume(throwing: error)
-            }
-        }
+        try await Task.detached(priority: .userInitiated) {
+            try scanSynchronously(folderURL: folderURL, progress: progress)
+        }.value
     }
 
     static func deleteFiles(folderURL: URL, relativePaths: [String]) throws {
@@ -147,7 +129,7 @@ enum DriveInventoryService {
         }
 
         for relativePath in relativePaths {
-            let fileURL = folderURL.appending(path: relativePath)
+            let fileURL = previewURL(folderURL: folderURL, relativePath: relativePath)
             AppLog.nonisolatedInfo("delete file path=\(fileURL.path)")
             var coordinatorError: NSError?
             var deleteError: Error?
@@ -170,88 +152,239 @@ enum DriveInventoryService {
     }
 
     static func previewURL(folderURL: URL, relativePath: String) -> URL {
-        folderURL.appending(path: relativePath)
+        fileURL(folderURL: folderURL, relativePath: relativePath)
     }
 
-    private static func enumerate(
+    static func fileURL(folderURL: URL, relativePath: String) -> URL {
+        relativePath.split(separator: "/", omittingEmptySubsequences: false).reduce(folderURL) { partial, component in
+            partial.appendingPathComponent(String(component))
+        }
+    }
+
+    static func relativePath(of fileURL: URL, base: URL) -> String {
+        let baseParts = base.standardizedFileURL.pathComponents
+        let fileParts = fileURL.standardizedFileURL.pathComponents
+        if fileParts.count >= baseParts.count, Array(fileParts.prefix(baseParts.count)) == baseParts {
+            return fileParts.dropFirst(baseParts.count).joined(separator: "/")
+        }
+        return fileURL.lastPathComponent
+    }
+
+    private static func scanSynchronously(
         folderURL: URL,
         progress: @escaping @Sendable (DriveScanProgress) -> Void
     ) throws -> [InventoryItem] {
-        let keys: [URLResourceKey] = [
-            .isRegularFileKey,
-            .isDirectoryKey,
-            .isPackageKey,
-            .fileSizeKey,
-            .totalFileAllocatedSizeKey,
-            .creationDateKey,
-            .contentModificationDateKey,
-            .contentTypeKey,
-            .isUbiquitousItemKey,
-            .ubiquitousItemDownloadingStatusKey,
-            .nameKey,
-        ]
+        try Task.checkCancellation()
+        AppLog.nonisolatedInfo("scan start url=\(folderURL.absoluteString)")
 
+        let accessed = folderURL.startAccessingSecurityScopedResource()
+        AppLog.nonisolatedInfo("scan startAccessing=\(accessed)")
+        defer {
+            if accessed {
+                folderURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let listed = try listItemURLs(folderURL: folderURL)
+        AppLog.nonisolatedInfo("scan listed urls=\(listed.count) folder=\(folderURL.lastPathComponent)")
+
+        var items: [InventoryItem] = []
+        var metadataFailures = 0
+
+        for (index, listedURL) in listed.enumerated() {
+            try Task.checkCancellation()
+            let relativePath = relativePath(of: listedURL, base: folderURL)
+            let scopedURL = fileURL(folderURL: folderURL, relativePath: relativePath)
+            let childAccessed = scopedURL.startAccessingSecurityScopedResource()
+            defer {
+                if childAccessed {
+                    scopedURL.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            if index < 3 {
+                AppLog.nonisolatedInfo(
+                    "scan item[\(index)] name=\(scopedURL.lastPathComponent) childAccess=\(childAccessed) url=\(scopedURL.absoluteString)"
+                )
+            }
+
+            let metadata = readMetadata(for: scopedURL, fallback: listedURL)
+            if metadata.values == nil {
+                metadataFailures += 1
+            }
+
+            if metadata.values?.isDirectory == true || isDirectoryFallback(scopedURL, listedURL: listedURL, values: metadata.values) {
+                continue
+            }
+
+            let item = makeItem(
+                fileURL: scopedURL,
+                relativePath: relativePath,
+                values: metadata.values
+            )
+            items.append(item)
+            if items.count.isMultiple(of: 20) {
+                progress(DriveScanProgress(completed: items.count, currentName: item.name))
+            }
+
+            if metadata.values == nil {
+                AppLog.nonisolatedInfo(
+                    "scan listed without metadata name=\(item.name) source=\(metadata.source)"
+                )
+            } else if index < 3 {
+                AppLog.nonisolatedInfo(
+                    "scan metadata name=\(item.name) source=\(metadata.source) size=\(item.byteCount.map(String.init) ?? "unknown") cloud=\(item.cloudAvailability.rawValue)"
+                )
+            }
+        }
+
+        AppLog.nonisolatedInfo(
+            "scan finished files=\(items.count) metadataFailures=\(metadataFailures) folder=\(folderURL.lastPathComponent)"
+        )
+        progress(DriveScanProgress(completed: items.count, currentName: folderURL.lastPathComponent))
+        return items
+    }
+
+    private static func listItemURLs(folderURL: URL) throws -> [URL] {
+        var urls: [URL] = []
+        var coordinatorError: NSError?
+        var thrown: Error?
+        var coordinated = false
+
+        NSFileCoordinator().coordinate(readingItemAt: folderURL, options: [], error: &coordinatorError) { readableURL in
+            coordinated = true
+            do {
+                urls = try enumerateURLs(at: readableURL, logicalBase: folderURL)
+            } catch {
+                thrown = error
+            }
+        }
+
+        if let thrown {
+            throw thrown
+        }
+        if coordinated, coordinatorError == nil {
+            return urls
+        }
+
+        if let coordinatorError {
+            AppLog.nonisolatedError(coordinatorError, context: "scan folder coordinator failed, listing without coordinator")
+        }
+        return try enumerateURLs(at: folderURL, logicalBase: folderURL)
+    }
+
+    private static func enumerateURLs(at folderURL: URL, logicalBase: URL) throws -> [URL] {
         guard let enumerator = FileManager.default.enumerator(
             at: folderURL,
-            includingPropertiesForKeys: keys,
+            includingPropertiesForKeys: resourceKeys,
             options: [.skipsHiddenFiles]
         ) else {
             AppLog.nonisolatedError("enumerator returned nil for \(folderURL.absoluteString)")
             throw DriveInventoryError.accessDenied
         }
 
-        var items: [InventoryItem] = []
-        var completed = 0
-        var skipped = 0
-
-        while let fileURL = enumerator.nextObject() as? URL {
-            do {
-                let values = try fileURL.resourceValues(forKeys: Set(keys))
-                if values.isDirectory == true {
-                    continue
-                }
-                guard values.isRegularFile == true || values.isPackage == true else {
-                    skipped += 1
-                    AppLog.nonisolatedInfo("scan skip non-file \(fileURL.lastPathComponent)")
-                    continue
-                }
-
-                let relativePath = relativePath(of: fileURL, base: folderURL)
-                let item = InventoryItem(
-                    id: "file:\(relativePath)",
-                    source: .files,
-                    name: values.name ?? fileURL.lastPathComponent,
-                    kind: FileKindClassifier.kind(for: fileURL, contentType: values.contentType),
-                    byteCount: byteCount(from: values),
-                    createdAt: values.creationDate,
-                    modifiedAt: values.contentModificationDate,
-                    duration: nil,
-                    pixelWidth: nil,
-                    pixelHeight: nil,
-                    isFavorite: false,
-                    cloudAvailability: cloudAvailability(from: values),
-                    relativePath: relativePath,
-                    photoLocalIdentifier: nil,
-                    fileURLString: fileURL.absoluteString
-                )
-                items.append(item)
-                completed += 1
-                if completed.isMultiple(of: 20) {
-                    progress(DriveScanProgress(completed: completed, currentName: item.name))
-                }
-            } catch {
-                skipped += 1
-                AppLog.nonisolatedError(error, context: "scan resourceValues failed for \(fileURL.lastPathComponent)")
-            }
+        var urls: [URL] = []
+        while let enumeratedURL = enumerator.nextObject() as? URL {
+            let relative = relativePath(of: enumeratedURL, base: folderURL)
+            urls.append(fileURL(folderURL: logicalBase, relativePath: relative))
         }
-
-        AppLog.nonisolatedInfo("scan finished files=\(completed) skipped=\(skipped) folder=\(folderURL.lastPathComponent)")
-        progress(DriveScanProgress(completed: completed, currentName: folderURL.lastPathComponent))
-        return items
+        return urls
     }
 
-    private static func byteCount(from values: URLResourceValues) -> Int64? {
+    private static func readMetadata(for scopedURL: URL, fallback listedURL: URL) -> (values: URLResourceValues?, source: String) {
+        if let values = coordinatedPromisedValues(for: scopedURL) {
+            return (values, "coordinated-promised")
+        }
+        if scopedURL != listedURL, let values = coordinatedPromisedValues(for: listedURL) {
+            return (values, "coordinated-promised-listed")
+        }
+        if let values = try? scopedURL.promisedItemResourceValues(forKeys: Set(resourceKeys)) {
+            return (values, "promised")
+        }
+        do {
+            let values = try scopedURL.resourceValues(forKeys: Set(resourceKeys))
+            return (values, "resourceValues")
+        } catch {
+            AppLog.nonisolatedError(error, context: "scan resourceValues failed for \(scopedURL.lastPathComponent)")
+        }
+        if listedURL != scopedURL {
+            do {
+                let values = try listedURL.resourceValues(forKeys: Set(resourceKeys))
+                return (values, "resourceValues-listed")
+            } catch {
+                AppLog.nonisolatedError(error, context: "scan listed resourceValues failed for \(listedURL.lastPathComponent)")
+            }
+        }
+        return (nil, "none")
+    }
+
+    private static func coordinatedPromisedValues(for url: URL) -> URLResourceValues? {
+        var values: URLResourceValues?
+        var coordinatorError: NSError?
+        NSFileCoordinator().coordinate(
+            readingItemAt: url,
+            options: .immediatelyAvailableMetadataOnly,
+            error: &coordinatorError
+        ) { readableURL in
+            values = try? readableURL.promisedItemResourceValues(forKeys: Set(resourceKeys))
+            if values?.fileSize == nil && values?.totalFileSize == nil {
+                values = (try? readableURL.resourceValues(forKeys: Set(resourceKeys))) ?? values
+            }
+        }
+        if let coordinatorError {
+            AppLog.nonisolatedError(
+                coordinatorError,
+                context: "scan metadata coordinator failed for \(url.lastPathComponent)"
+            )
+        }
+        return values
+    }
+
+    private static func isDirectoryFallback(_ scopedURL: URL, listedURL: URL, values: URLResourceValues?) -> Bool {
+        if values?.isDirectory == true { return true }
+        if values?.isRegularFile == true || values?.isPackage == true { return false }
+
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: scopedURL.path, isDirectory: &isDirectory) {
+            return isDirectory.boolValue
+        }
+        if FileManager.default.fileExists(atPath: listedURL.path, isDirectory: &isDirectory) {
+            return isDirectory.boolValue
+        }
+        return scopedURL.hasDirectoryPath
+    }
+
+    private static func makeItem(
+        fileURL: URL,
+        relativePath: String,
+        values: URLResourceValues?
+    ) -> InventoryItem {
+        let displayName = values?.name ?? fileURL.lastPathComponent
+        return InventoryItem(
+            id: "file:\(relativePath)",
+            source: .files,
+            name: displayName,
+            kind: FileKindClassifier.kind(for: fileURL, contentType: values?.contentType),
+            byteCount: byteCount(from: values),
+            createdAt: values?.creationDate,
+            modifiedAt: values?.contentModificationDate,
+            duration: nil,
+            pixelWidth: nil,
+            pixelHeight: nil,
+            isFavorite: false,
+            cloudAvailability: cloudAvailability(from: values, fileURL: fileURL),
+            relativePath: relativePath,
+            photoLocalIdentifier: nil,
+            fileURLString: fileURL.absoluteString
+        )
+    }
+
+    private static func byteCount(from values: URLResourceValues?) -> Int64? {
+        guard let values else { return nil }
         if let size = values.fileSize {
+            return Int64(size)
+        }
+        if let size = values.totalFileSize {
             return Int64(size)
         }
         if let allocated = values.totalFileAllocatedSize {
@@ -260,7 +393,10 @@ enum DriveInventoryService {
         return nil
     }
 
-    private static func cloudAvailability(from values: URLResourceValues) -> CloudAvailability {
+    private static func cloudAvailability(from values: URLResourceValues?, fileURL: URL) -> CloudAvailability {
+        guard let values else {
+            return fileURL.path.contains("/Mobile Documents/") ? .unknown : .local
+        }
         guard values.isUbiquitousItem == true else {
             return .local
         }
@@ -272,16 +408,6 @@ enum DriveInventoryService {
         default:
             return .unknown
         }
-    }
-
-    private static func relativePath(of fileURL: URL, base: URL) -> String {
-        let basePath = base.standardizedFileURL.path
-        let filePath = fileURL.standardizedFileURL.path
-        if filePath.hasPrefix(basePath) {
-            let trimmed = String(filePath.dropFirst(basePath.count))
-            return trimmed.hasPrefix("/") ? String(trimmed.dropFirst()) : trimmed
-        }
-        return fileURL.lastPathComponent
     }
 }
 
