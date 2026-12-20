@@ -1,0 +1,514 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		05306C55A971447030DA171E /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E1950EF58A22A8EF4480BDF /* RootView.swift */; };
+		36DB2F3BE9BB4548188572AA /* ItemDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07748D1804339926CAA30365 /* ItemDetailView.swift */; };
+		425D4A90C1E2A2E02D33356F /* InventoryQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 564293A7791098908315A783 /* InventoryQuery.swift */; };
+		52BAAE4DA87F264527077E9A /* PhotoThumbnailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DF5E5A6FB67C23516ABADCA /* PhotoThumbnailView.swift */; };
+		6DBEF46DECB620555D6E8D6D /* PhotosInventoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEFFF484CF234088A0A461D1 /* PhotosInventoryView.swift */; };
+		749F024B4CF43FCDE3D59515 /* OverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38129525457B28FE47730EF3 /* OverviewView.swift */; };
+		7FEE4233C7F4DA69E15020A7 /* iDiskFreerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 796DB049DFD81B3744EDD7B1 /* iDiskFreerApp.swift */; };
+		830FE1FBB40959F9804696EB /* InventoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BF10F4B77F1BEED46A4C7B8 /* InventoryStore.swift */; };
+		86DC65CA2D4E27B2E9A5F5BF /* InventoryQueryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F07A7CA5AAEBD9AA005634F3 /* InventoryQueryTests.swift */; };
+		93DE9E93E987844F67BAD1E2 /* FilesInventoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 142148709A4163775F58696B /* FilesInventoryView.swift */; };
+		9A5E26CBE89B2C672280CD62 /* PhotosInventoryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05CD3EA57DEE7D36D06E7538 /* PhotosInventoryService.swift */; };
+		A614AECB02A16A261D5CB973 /* InventoryItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 381BB1D58C76C5528D055C8B /* InventoryItem.swift */; };
+		A928D4CFA8134A5FCD564167 /* InventoryFilterBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60AA3F682C51A4F23F99B13A /* InventoryFilterBar.swift */; };
+		B0677188C4073E1B3D3F5C64 /* DriveInventoryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1223CD39236A451FDFA6AD30 /* DriveInventoryService.swift */; };
+		B133F8220C5851C541210185 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 86DE2441428305704A2CDADF /* Assets.xcassets */; };
+		BE2BAB1D459795C768474EB1 /* InventoryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D501DA8A8AACC81FD8ECC545 /* InventoryRow.swift */; };
+		C5B3F8C1BC9C694A4E4E0A50 /* DeviceStorageService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8801D11A446DF7A6244C9D57 /* DeviceStorageService.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B4E4BF743750EE8C5E475C3D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 904A9CF9F38598B7D4FDC08D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FBA274464191D3587A253230;
+			remoteInfo = iDiskFreer;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		05CD3EA57DEE7D36D06E7538 /* PhotosInventoryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosInventoryService.swift; sourceTree = "<group>"; };
+		07748D1804339926CAA30365 /* ItemDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemDetailView.swift; sourceTree = "<group>"; };
+		1223CD39236A451FDFA6AD30 /* DriveInventoryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveInventoryService.swift; sourceTree = "<group>"; };
+		142148709A4163775F58696B /* FilesInventoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesInventoryView.swift; sourceTree = "<group>"; };
+		2985EBF6FC238FA3F3B2D2CE /* iDiskFreer.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iDiskFreer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2DF5E5A6FB67C23516ABADCA /* PhotoThumbnailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoThumbnailView.swift; sourceTree = "<group>"; };
+		2E1950EF58A22A8EF4480BDF /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		302C625EFC51E12F1C2E667F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		38129525457B28FE47730EF3 /* OverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewView.swift; sourceTree = "<group>"; };
+		381BB1D58C76C5528D055C8B /* InventoryItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryItem.swift; sourceTree = "<group>"; };
+		3D9077730485C07892BB60A7 /* iDiskFreerTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = iDiskFreerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		564293A7791098908315A783 /* InventoryQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryQuery.swift; sourceTree = "<group>"; };
+		60AA3F682C51A4F23F99B13A /* InventoryFilterBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryFilterBar.swift; sourceTree = "<group>"; };
+		796DB049DFD81B3744EDD7B1 /* iDiskFreerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iDiskFreerApp.swift; sourceTree = "<group>"; };
+		86DE2441428305704A2CDADF /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		8801D11A446DF7A6244C9D57 /* DeviceStorageService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceStorageService.swift; sourceTree = "<group>"; };
+		8BF10F4B77F1BEED46A4C7B8 /* InventoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryStore.swift; sourceTree = "<group>"; };
+		BEFFF484CF234088A0A461D1 /* PhotosInventoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosInventoryView.swift; sourceTree = "<group>"; };
+		D501DA8A8AACC81FD8ECC545 /* InventoryRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryRow.swift; sourceTree = "<group>"; };
+		F07A7CA5AAEBD9AA005634F3 /* InventoryQueryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryQueryTests.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		0B3A37916DAB389B467C1BEE /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				142148709A4163775F58696B /* FilesInventoryView.swift */,
+				60AA3F682C51A4F23F99B13A /* InventoryFilterBar.swift */,
+				D501DA8A8AACC81FD8ECC545 /* InventoryRow.swift */,
+				07748D1804339926CAA30365 /* ItemDetailView.swift */,
+				38129525457B28FE47730EF3 /* OverviewView.swift */,
+				BEFFF484CF234088A0A461D1 /* PhotosInventoryView.swift */,
+				2DF5E5A6FB67C23516ABADCA /* PhotoThumbnailView.swift */,
+				2E1950EF58A22A8EF4480BDF /* RootView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		1FAF8201ECEB25068E06944B /* iDiskFreer */ = {
+			isa = PBXGroup;
+			children = (
+				86DE2441428305704A2CDADF /* Assets.xcassets */,
+				796DB049DFD81B3744EDD7B1 /* iDiskFreerApp.swift */,
+				302C625EFC51E12F1C2E667F /* Info.plist */,
+				A436BAF881FF673DFD27E4DC /* Models */,
+				2725DA9B2A688E77C8D02D02 /* Services */,
+				DEB8F9C978FCB1E722AA8158 /* Store */,
+				0B3A37916DAB389B467C1BEE /* Views */,
+			);
+			path = iDiskFreer;
+			sourceTree = "<group>";
+		};
+		2725DA9B2A688E77C8D02D02 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				8801D11A446DF7A6244C9D57 /* DeviceStorageService.swift */,
+				1223CD39236A451FDFA6AD30 /* DriveInventoryService.swift */,
+				05CD3EA57DEE7D36D06E7538 /* PhotosInventoryService.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		776A558113A2F62F939CE847 /* iDiskFreerTests */ = {
+			isa = PBXGroup;
+			children = (
+				F07A7CA5AAEBD9AA005634F3 /* InventoryQueryTests.swift */,
+			);
+			path = iDiskFreerTests;
+			sourceTree = "<group>";
+		};
+		A436BAF881FF673DFD27E4DC /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				381BB1D58C76C5528D055C8B /* InventoryItem.swift */,
+				564293A7791098908315A783 /* InventoryQuery.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		D04B93B59C8D2C50F8711776 = {
+			isa = PBXGroup;
+			children = (
+				1FAF8201ECEB25068E06944B /* iDiskFreer */,
+				776A558113A2F62F939CE847 /* iDiskFreerTests */,
+				F79F45C130FCF7E46B3C5C7D /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		DEB8F9C978FCB1E722AA8158 /* Store */ = {
+			isa = PBXGroup;
+			children = (
+				8BF10F4B77F1BEED46A4C7B8 /* InventoryStore.swift */,
+			);
+			path = Store;
+			sourceTree = "<group>";
+		};
+		F79F45C130FCF7E46B3C5C7D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2985EBF6FC238FA3F3B2D2CE /* iDiskFreer.app */,
+				3D9077730485C07892BB60A7 /* iDiskFreerTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		00A62BAB18318A8401526679 /* iDiskFreerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7D20CFBFD03D25504958BF96 /* Build configuration list for PBXNativeTarget "iDiskFreerTests" */;
+			buildPhases = (
+				1F93328784C215B4AF754DC1 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7FAF0340D8B320EC1967DB69 /* PBXTargetDependency */,
+			);
+			name = iDiskFreerTests;
+			packageProductDependencies = (
+			);
+			productName = iDiskFreerTests;
+			productReference = 3D9077730485C07892BB60A7 /* iDiskFreerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		FBA274464191D3587A253230 /* iDiskFreer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 20C5CFFF0A1717094224D60C /* Build configuration list for PBXNativeTarget "iDiskFreer" */;
+			buildPhases = (
+				0793EFA13D93C62C1848C9F2 /* Sources */,
+				0BF408A5283FD08C28129C9B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = iDiskFreer;
+			packageProductDependencies = (
+			);
+			productName = iDiskFreer;
+			productReference = 2985EBF6FC238FA3F3B2D2CE /* iDiskFreer.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		904A9CF9F38598B7D4FDC08D /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 8D713CF3BE2515B3BD43D3E6 /* Build configuration list for PBXProject "iDiskFreer" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = D04B93B59C8D2C50F8711776;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = F79F45C130FCF7E46B3C5C7D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				FBA274464191D3587A253230 /* iDiskFreer */,
+				00A62BAB18318A8401526679 /* iDiskFreerTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0BF408A5283FD08C28129C9B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B133F8220C5851C541210185 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0793EFA13D93C62C1848C9F2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C5B3F8C1BC9C694A4E4E0A50 /* DeviceStorageService.swift in Sources */,
+				B0677188C4073E1B3D3F5C64 /* DriveInventoryService.swift in Sources */,
+				93DE9E93E987844F67BAD1E2 /* FilesInventoryView.swift in Sources */,
+				A928D4CFA8134A5FCD564167 /* InventoryFilterBar.swift in Sources */,
+				A614AECB02A16A261D5CB973 /* InventoryItem.swift in Sources */,
+				425D4A90C1E2A2E02D33356F /* InventoryQuery.swift in Sources */,
+				BE2BAB1D459795C768474EB1 /* InventoryRow.swift in Sources */,
+				830FE1FBB40959F9804696EB /* InventoryStore.swift in Sources */,
+				36DB2F3BE9BB4548188572AA /* ItemDetailView.swift in Sources */,
+				749F024B4CF43FCDE3D59515 /* OverviewView.swift in Sources */,
+				52BAAE4DA87F264527077E9A /* PhotoThumbnailView.swift in Sources */,
+				9A5E26CBE89B2C672280CD62 /* PhotosInventoryService.swift in Sources */,
+				6DBEF46DECB620555D6E8D6D /* PhotosInventoryView.swift in Sources */,
+				05306C55A971447030DA171E /* RootView.swift in Sources */,
+				7FEE4233C7F4DA69E15020A7 /* iDiskFreerApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1F93328784C215B4AF754DC1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				86DC65CA2D4E27B2E9A5F5BF /* InventoryQueryTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		7FAF0340D8B320EC1967DB69 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FBA274464191D3587A253230 /* iDiskFreer */;
+			targetProxy = B4E4BF743750EE8C5E475C3D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0A6D6D80C1BCD289E6FA0B75 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		228E47B3CCDF0B2AE90FF48F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = iDiskFreer/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = iDiskFreer;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "iDiskFreer reads your photo library so it can list photos and videos by size, type, and date. This version never deletes or changes anything.";
+				INFOPLIST_KEY_PHPhotoLibraryPreventAutomaticLimitedAccessAlert = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.freynolds.iDiskFreer;
+				PRODUCT_NAME = iDiskFreer;
+				SDKROOT = iphoneos;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		2FDF047909FBD8DE34B8F01A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.freynolds.iDiskFreerTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/iDiskFreer.app/iDiskFreer";
+			};
+			name = Debug;
+		};
+		B10F3604434E2893FDD24B28 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B197260D7A0EC8EBA20310C1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.freynolds.iDiskFreerTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/iDiskFreer.app/iDiskFreer";
+			};
+			name = Release;
+		};
+		B65B370D268DF8C82E0D47D6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = iDiskFreer/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = iDiskFreer;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "iDiskFreer reads your photo library so it can list photos and videos by size, type, and date. This version never deletes or changes anything.";
+				INFOPLIST_KEY_PHPhotoLibraryPreventAutomaticLimitedAccessAlert = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.freynolds.iDiskFreer;
+				PRODUCT_NAME = iDiskFreer;
+				SDKROOT = iphoneos;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		20C5CFFF0A1717094224D60C /* Build configuration list for PBXNativeTarget "iDiskFreer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				228E47B3CCDF0B2AE90FF48F /* Debug */,
+				B65B370D268DF8C82E0D47D6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		7D20CFBFD03D25504958BF96 /* Build configuration list for PBXNativeTarget "iDiskFreerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2FDF047909FBD8DE34B8F01A /* Debug */,
+				B197260D7A0EC8EBA20310C1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8D713CF3BE2515B3BD43D3E6 /* Build configuration list for PBXProject "iDiskFreer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0A6D6D80C1BCD289E6FA0B75 /* Debug */,
+				B10F3604434E2893FDD24B28 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 904A9CF9F38598B7D4FDC08D /* Project object */;
+}
