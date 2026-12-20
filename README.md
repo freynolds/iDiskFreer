@@ -11,6 +11,7 @@ iDiskFreer is a native iPhone and iPad app that helps you see where storage is g
 - Summarizes known size by type and lists the largest items.
 - Opens a low-quality preview of a photo or video without asking Photos for the original file.
 - Selects one or more items and deletes them after confirmation.
+- Shows the app cache size and can clear temporary preview files.
 
 Photos deletions go to Recently Deleted. iOS does not let a third-party app empty Recently Deleted, so the space is fully freed only after that album is emptied.
 
@@ -39,7 +40,7 @@ A third-party iOS app **cannot browse all of iCloud Drive**. Apple’s sandbox o
 - Folders and files the user picks in the system Files picker
 - Files in the app’s own iCloud container, which iDiskFreer does not use for this inventory
 
-After you choose a folder, iDiskFreer keeps a security-scoped bookmark so it can scan that folder again. It can read file metadata such as name, type, dates, and size, including many iCloud items that are not downloaded. Preview uses a thumbnail when the full file is only in iCloud, so the original is not downloaded just to look at it.
+After you choose a folder, iDiskFreer keeps a security-scoped bookmark so it can scan that folder again. It lists the folder with a coordinated read, then reads each item’s metadata without downloading the iCloud original. Preview uses a thumbnail when the full file is only in iCloud, so the original is not downloaded just to look at it. Video preview includes a scrubber and a 15-second fast forward.
 
 The app still cannot:
 
@@ -76,6 +77,7 @@ On first launch:
 2. Open the **Files** tab and choose a folder. Pick an iCloud Drive folder if you want that part of iCloud inventoried.
 3. Use the **Overview** tab to see size by type and the largest items.
 4. Open an item to preview it, or tap **Select** to delete several items at once.
+5. Use **Overview** to see the app cache and clear it. Previewing videos can add temporary files to that cache.
 
 The simulator often has a small sample photo library and may not be signed into iCloud. Use a device signed into iCloud to check a real Photos library and iCloud Drive folders.
 

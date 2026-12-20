@@ -29,6 +29,10 @@ final class InventoryStore {
     var isDeleting = false
     var deleteError: String?
 
+    var cacheSnapshot = AppCacheService.snapshot()
+    var cacheError: String?
+    var isClearingCache = false
+
     let log = AppLog.shared
 
     private var photosScanTask: Task<Void, Never>?
@@ -50,12 +54,35 @@ final class InventoryStore {
 
     init() {
         selectedFolderName = UserDefaults.standard.string(forKey: folderNameDefaultsKey)
-        log.info("InventoryStore started folder=\(selectedFolderName ?? "none")")
+        AppCacheService.prepare()
+        cacheSnapshot = AppCacheService.snapshot()
+        log.info("InventoryStore started folder=\(selectedFolderName ?? "none") cache=\(cacheSnapshot.byteCount)")
     }
 
     func refreshAccessAndStorage() {
         photosAccess = PhotosInventoryService.currentAccess()
         deviceStorage = DeviceStorageService.currentSnapshot()
+        refreshCacheSize()
+    }
+
+    func refreshCacheSize() {
+        cacheSnapshot = AppCacheService.snapshot()
+        log.info("cache size bytes=\(cacheSnapshot.byteCount) files=\(cacheSnapshot.fileCount)")
+    }
+
+    func clearCache() {
+        isClearingCache = true
+        cacheError = nil
+        do {
+            try AppCacheService.clear()
+            refreshCacheSize()
+            deviceStorage = DeviceStorageService.currentSnapshot()
+            log.info("cache cleared")
+        } catch {
+            cacheError = ErrorText.detailed(error, context: "Could not clear the app cache")
+            log.error(error, context: "clearCache failed")
+        }
+        isClearingCache = false
     }
 
     func requestPhotosAccess() async {

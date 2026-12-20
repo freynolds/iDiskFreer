@@ -2,10 +2,26 @@ import SwiftUI
 
 struct OverviewView: View {
     @Environment(InventoryStore.self) private var store
+    @State private var confirmClearCache = false
 
     var body: some View {
         NavigationStack {
             List {
+                Section("App cache") {
+                    LabeledContent("Size", value: store.cacheSnapshot.formattedSize)
+                    LabeledContent("Cached files", value: "\(store.cacheSnapshot.fileCount)")
+                    Text("Previewing photos and videos can download data into this cache. Clearing it removes those temporary files. Photos and iCloud Drive originals stay where they are.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("Clear cache", role: .destructive) {
+                        confirmClearCache = true
+                    }
+                    .disabled(store.isClearingCache)
+                    if let error = store.cacheError {
+                        CopyableErrorView(title: "Cache error", message: error)
+                    }
+                }
+
                 Section("This iPhone") {
                     if let storage = store.deviceStorage {
                         LabeledContent("Capacity", value: ByteFormatting.string(for: storage.totalBytes))
@@ -96,6 +112,17 @@ struct OverviewView: View {
             }
             .onAppear {
                 store.refreshAccessAndStorage()
+            }
+            .confirmationDialog(
+                "Clear the app cache?",
+                isPresented: $confirmClearCache,
+                titleVisibility: .visible
+            ) {
+                Button("Clear cache", role: .destructive) {
+                    store.clearCache()
+                }
+            } message: {
+                Text("This removes temporary preview files. It does not delete Photos or Files items.")
             }
             .task {
                 store.refreshAccessAndStorage()

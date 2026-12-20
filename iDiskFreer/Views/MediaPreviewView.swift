@@ -22,6 +22,9 @@ struct MediaPreviewView: View {
                 .frame(minHeight: 220)
                 .background(Color.secondary.opacity(0.08))
                 .clipShape(RoundedRectangle(cornerRadius: isPlayingPreview ? 0 : 12))
+            if isPlayingPreview, let player {
+                VideoPlaybackControls(player: player)
+            }
             if failed {
                 CopyableErrorView(title: "Preview failed", message: status)
             } else {
@@ -65,6 +68,12 @@ struct MediaPreviewView: View {
                     .padding(10)
                 }
             }
+        } else if player != nil {
+            Button("Play preview") {
+                isPlayingPreview = true
+                player?.play()
+            }
+            .buttonStyle(.borderedProminent)
         } else if failed {
             Image(systemName: item.kind.systemImage)
                 .font(.largeTitle)
@@ -81,10 +90,12 @@ struct MediaPreviewView: View {
 
         if let identifier = item.photoLocalIdentifier {
             await loadPhotoPreview(identifier: identifier)
+            store.refreshCacheSize()
             return
         }
 
         await loadFilePreview()
+        store.refreshCacheSize()
     }
 
     private func loadPhotoPreview(identifier: String) async {
@@ -98,6 +109,7 @@ struct MediaPreviewView: View {
         if asset.mediaType == .video {
             status = "Loading a low-quality video preview. The original is not downloaded."
             image = await requestPreviewImage(asset)
+            cachePreviewImage()
             if let playerItem = await requestPreviewVideo(asset) {
                 player = AVPlayer(playerItem: playerItem)
                 status = image == nil
@@ -117,6 +129,7 @@ struct MediaPreviewView: View {
 
         status = "Loading a low-quality image preview. The original is not downloaded."
         image = await requestPreviewImage(asset)
+        cachePreviewImage()
         failed = image == nil
         status = failed
             ? "Could not load an image preview."
@@ -143,6 +156,7 @@ struct MediaPreviewView: View {
 
             if let thumbnail = await fileThumbnail(for: fileURL) {
                 image = thumbnail
+                cachePreviewImage()
             }
 
             if item.kind == .videoFile, item.cloudAvailability != .cloudOnly {
@@ -170,6 +184,11 @@ struct MediaPreviewView: View {
             status = ErrorText.detailed(error, context: "File preview failed")
             AppLog.shared.error(error, context: "File preview failed")
         }
+    }
+
+    private func cachePreviewImage() {
+        guard let image else { return }
+        AppCacheService.storePreviewImage(image, key: item.id)
     }
 
     private func requestPreviewImage(_ asset: PHAsset) async -> UIImage? {
@@ -284,6 +303,97 @@ struct MediaPreviewView: View {
                 continuation.resume(returning: representation?.uiImage)
             }
         }
+    }
+}
+
+private struct VideoPlaybackControls: View {
+    let player: AVPlayer
+    @State private var currentTime = 0.0
+    @State private var duration = 0.0
+    @State private var isScrubbing = false
+    @State private var isPlaying = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Slider(
+                value: $currentTime,
+                in: 0...max(duration, 0.1),
+                onEditingChanged: { editing in
+                    isScrubbing = editing
+                    if !editing {
+                        seek(to: currentTime)
+                    }
+                }
+            )
+            .disabled(duration <= 0)
+
+            HStack {
+                Text(formatTime(currentTime))
+                Spacer()
+                Text(formatTime(duration))
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+
+            HStack(spacing: 16) {
+                Button(isPlaying ? "Pause" : "Play") {
+                    togglePlayback()
+                }
+                Button("Fast forward") {
+                    seek(to: min(currentTime + 15, max(duration, 0)))
+                }
+                .disabled(duration <= 0)
+                Spacer()
+                Text("+15s")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.bordered)
+        }
+        .onAppear(perform: refreshPlaybackState)
+        .onReceive(Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()) { _ in
+            refreshPlaybackState()
+        }
+    }
+
+    private func refreshPlaybackState() {
+        if !isScrubbing {
+            let seconds = player.currentTime().seconds
+            currentTime = seconds.isFinite ? seconds : 0
+        }
+        isPlaying = player.timeControlStatus == .playing
+        updateDuration()
+    }
+
+    private func togglePlayback() {
+        if player.timeControlStatus == .playing {
+            player.pause()
+            isPlaying = false
+        } else {
+            if duration > 0, currentTime >= duration - 0.25 {
+                seek(to: 0)
+            }
+            player.play()
+            isPlaying = true
+        }
+    }
+
+    private func seek(to seconds: Double) {
+        let clamped = min(max(seconds, 0), max(duration, 0))
+        currentTime = clamped
+        player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600))
+    }
+
+    private func updateDuration() {
+        if let itemDuration = player.currentItem?.duration, itemDuration.isNumeric {
+            duration = itemDuration.seconds
+        }
+    }
+
+    private func formatTime(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+        let total = Int(seconds.rounded())
+        return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
 
