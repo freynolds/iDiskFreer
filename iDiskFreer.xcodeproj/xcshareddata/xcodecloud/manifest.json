@@ -1,0 +1,9 @@
+{
+  "id" : "3fa8c480-44bc-46b7-8370-74b35a817aa7",
+  "targets" : [
+    {
+      "id" : "5f32cf73-869f-45c5-b3b8-e1a067cf021e",
+      "name" : "iDiskFreer"
+    }
+  ]
+}
