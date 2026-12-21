@@ -7,6 +7,8 @@ struct FilesInventoryView: View {
     @State private var isSelecting = false
     @State private var selectedIDs: Set<String> = []
     @State private var confirmDelete = false
+    @State private var batchVideos: [InventoryItem] = []
+    @State private var showBatch = false
 
     var body: some View {
         @Bindable var store = store
@@ -105,7 +107,12 @@ struct FilesInventoryView: View {
                         }
                     }
                     if isSelecting {
-                        ToolbarItem(placement: .topBarTrailing) {
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            Button("Compress") {
+                                batchVideos = selectedVideos
+                                showBatch = true
+                            }
+                            .disabled(selectedVideos.isEmpty || store.isCompressing)
                             Button("Delete", role: .destructive) {
                                 confirmDelete = true
                             }
@@ -151,6 +158,15 @@ struct FilesInventoryView: View {
                     store.log.error(error, context: "fileImporter failed")
                 }
             }
+            .fullScreenCover(isPresented: $showBatch, onDismiss: {
+                store.cancelPrefetch()
+            }) {
+                BatchCompressionView(
+                    items: batchVideos,
+                    skippedCount: max(selectedIDs.count - batchVideos.count, 0)
+                )
+                .environment(store)
+            }
             .task {
                 if store.selectedFolderName != nil, store.fileItems.isEmpty, !store.isScanningFiles {
                     await store.scanSelectedFolder()
@@ -190,6 +206,10 @@ struct FilesInventoryView: View {
             selectedIDs.removeAll()
             isSelecting = false
         }
+    }
+
+    private var selectedVideos: [InventoryItem] {
+        CompressionBatch.videos(in: store.filteredFileItems, selectedIDs: selectedIDs)
     }
 
     private var fileKinds: [InventoryKind] {

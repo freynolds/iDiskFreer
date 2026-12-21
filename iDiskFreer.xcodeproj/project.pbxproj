@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		05306C55A971447030DA171E /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E1950EF58A22A8EF4480BDF /* RootView.swift */; };
 		0B47B91A97BEF9DC10DAA68D /* CompressionReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAAD4CDA093A06F13B5F6180 /* CompressionReviewView.swift */; };
+		B47C0002C0FFEE0000000002 /* BatchCompressionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47C0002C0FFEE0000000001 /* BatchCompressionView.swift */; };
+		B47C0001C0FFEE0000000002 /* CompressionBatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B47C0001C0FFEE0000000001 /* CompressionBatch.swift */; };
 		1A6A9C10FB4526F2914144AC /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 735DB9AB9EE70900178B7A62 /* AppLog.swift */; };
 		1CD6B8A233BA2FADCA774519 /* AppCacheService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0C431C7BC52EC5053E433E /* AppCacheService.swift */; };
 		25BBE170C33F5B9C985BE346 /* CompressionLiveActivityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 301CE7EB3D5E67399325F143 /* CompressionLiveActivityService.swift */; };
@@ -102,6 +104,8 @@
 		8BF10F4B77F1BEED46A4C7B8 /* InventoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryStore.swift; sourceTree = "<group>"; };
 		94B7A9A024054CAC34E53EFC /* CopyableErrorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyableErrorView.swift; sourceTree = "<group>"; };
 		B4AA313E607D0EA885730496 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		B47C0001C0FFEE0000000001 /* CompressionBatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompressionBatch.swift; sourceTree = "<group>"; };
+		B47C0002C0FFEE0000000001 /* BatchCompressionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchCompressionView.swift; sourceTree = "<group>"; };
 		BAAD4CDA093A06F13B5F6180 /* CompressionReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompressionReviewView.swift; sourceTree = "<group>"; };
 		BEFFF484CF234088A0A461D1 /* PhotosInventoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosInventoryView.swift; sourceTree = "<group>"; };
 		C8ACF9C209A1E0504C9E3215 /* RecordingDeviceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingDeviceService.swift; sourceTree = "<group>"; };
@@ -118,6 +122,7 @@
 		0B3A37916DAB389B467C1BEE /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				B47C0002C0FFEE0000000001 /* BatchCompressionView.swift */,
 				BAAD4CDA093A06F13B5F6180 /* CompressionReviewView.swift */,
 				94B7A9A024054CAC34E53EFC /* CopyableErrorView.swift */,
 				142148709A4163775F58696B /* FilesInventoryView.swift */,
@@ -185,6 +190,7 @@
 		A436BAF881FF673DFD27E4DC /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				B47C0001C0FFEE0000000001 /* CompressionBatch.swift */,
 				4E94FC7DCCDBA2D210A7C6D1 /* CompressionActivityAttributes.swift */,
 				54A18F7A3CC3ABA284045E55 /* CompressionEstimate.swift */,
 				2BAB699389B20B91A1EC1C17 /* CompressionProgress.swift */,
@@ -345,6 +351,8 @@
 				BAFD564776E66C09C0A57A16 /* CompressionEstimate.swift in Sources */,
 				25BBE170C33F5B9C985BE346 /* CompressionLiveActivityService.swift in Sources */,
 				35505B179DF1A4261EBA46D8 /* CompressionProgress.swift in Sources */,
+				B47C0002C0FFEE0000000002 /* BatchCompressionView.swift in Sources */,
+				B47C0001C0FFEE0000000002 /* CompressionBatch.swift in Sources */,
 				0B47B91A97BEF9DC10DAA68D /* CompressionReviewView.swift in Sources */,
 				529B27107CCECAC3315C06E9 /* CopyableErrorView.swift in Sources */,
 				C5B3F8C1BC9C694A4E4E0A50 /* DeviceStorageService.swift in Sources */,

@@ -196,6 +196,7 @@ struct VideoCompressionView: View {
 
     private func openReview() {
         store.stopPreviewPlayback()
+        store.prepareCompressionReview()
         showReview = true
     }
 }

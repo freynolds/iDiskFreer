@@ -5,8 +5,13 @@ import SwiftUI
 struct CompressionReviewView: View {
     let item: InventoryItem
     let result: CompressionResult
+    var nextItem: InventoryItem?
+    var batchTitle: String?
+    var canAdvanceBatch = false
     var onReplaceSucceeded: () -> Void
     var onDiscard: () -> Void
+    var onAdvanceBatch: (() -> Void)?
+    var dismissAfterDiscard = true
 
     @Environment(InventoryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -25,7 +30,7 @@ struct CompressionReviewView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Compare the original and the compressed video before you keep either one.")
+                    Text(introText)
                         .foregroundStyle(.secondary)
 
                     comparisonPlayers
@@ -43,9 +48,23 @@ struct CompressionReviewView: View {
                         Text(store.compressionSaveProgress.message)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                        Text("Stay on this screen until saving finishes.")
+                        Text("Stay on this screen until saving finishes. If Photos asks you to delete the original, confirm that dialog.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    } else if store.replaceDeleteCancelled, item.source == .photos {
+                        Button("Delete original", role: .destructive) {
+                            Task { await deleteOriginal() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        if canAdvanceBatch {
+                            Button("Next video") {
+                                advanceBatch()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        Button("Discard", role: .destructive) {
+                            discard()
+                        }
                     } else {
                         Button("Replace video", role: .destructive) {
                             confirmReplace = true
@@ -58,12 +77,21 @@ struct CompressionReviewView: View {
                         .buttonStyle(.bordered)
                         .disabled(didSaveCopy)
 
+                        if canAdvanceBatch, didSaveCopy {
+                            Button("Next video") {
+                                advanceBatch()
+                            }
+                            .buttonStyle(.bordered)
+                        }
+
                         Button("Discard", role: .destructive) {
                             discard()
                         }
                     }
 
-                    if didSaveCopy, let message = store.compressionSaveMessage {
+                    nextDownloadStatus
+
+                    if !store.isSavingCompression, let message = store.compressionSaveMessage {
                         Text(message)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -81,7 +109,7 @@ struct CompressionReviewView: View {
                 }
                 .padding(16)
             }
-            .navigationTitle("Review compression")
+            .navigationTitle(batchTitle ?? "Review compression")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -94,11 +122,13 @@ struct CompressionReviewView: View {
             }
             .interactiveDismissDisabled(store.isSavingCompression)
             .confirmationDialog(
-                "Replace the original with the compressed video?",
+                item.source == .photos
+                    ? "Save the compressed video and delete the original?"
+                    : "Replace the original with the compressed video?",
                 isPresented: $confirmReplace,
                 titleVisibility: .visible
             ) {
-                Button("Replace video", role: .destructive) {
+                Button(item.source == .photos ? "Save and delete" : "Replace video", role: .destructive) {
                     Task { await replaceVideo() }
                 }
             } message: {
@@ -106,6 +136,9 @@ struct CompressionReviewView: View {
             }
             .task {
                 store.stopPreviewPlayback()
+                if let nextItem {
+                    store.prefetchDownload(of: nextItem)
+                }
                 await loadPlayers()
             }
             .onDisappear {
@@ -173,9 +206,41 @@ struct CompressionReviewView: View {
         }
     }
 
+    private var introText: String {
+        if let batchTitle {
+            return "\(batchTitle). Compare this video, then save or replace it. The next video downloads while you decide."
+        }
+        return "Compare the original and the compressed video before you keep either one."
+    }
+
+    @ViewBuilder
+    private var nextDownloadStatus: some View {
+        if let name = store.nextDownloadItemName {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Next video: \(name)")
+                    .font(.subheadline.weight(.semibold))
+                if let progress = store.nextDownloadProgress {
+                    ProgressView(value: progress.fraction)
+                    Text(progress.message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if let note = store.nextDownloadNote {
+                    if store.nextDownloadProgress == nil {
+                        CopyableErrorView(title: "Next download is waiting", message: note)
+                    } else {
+                        Text(note)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
     private var replaceMessage: String {
         if item.source == .photos {
-            return "The compressed video replaces this Photos item. The original is not kept. Photos may still hold earlier versions until the library updates."
+            return "This saves the compressed video as a new Photos item, then asks Photos to delete the original. The original goes to Recently Deleted. Space is fully freed after you empty Recently Deleted."
         }
         return "The compressed video replaces the file in the chosen folder. The original file is removed."
     }
@@ -303,17 +368,34 @@ struct CompressionReviewView: View {
     private func replaceVideo() async {
         store.stopPreviewPlayback()
         pausePlayers()
-        let replaced = await store.replaceOriginal(item, with: result)
+        let replaced = await store.replaceOriginal(item, with: result, prefetching: nextItem)
         if replaced {
             stopPlayback()
             onReplaceSucceeded()
         }
     }
 
+    private func deleteOriginal() async {
+        store.stopPreviewPlayback()
+        pausePlayers()
+        let deleted = await store.deleteOriginalPhoto(item, prefetching: nextItem)
+        if deleted {
+            stopPlayback()
+            onReplaceSucceeded()
+        }
+    }
+
+    private func advanceBatch() {
+        stopPlayback()
+        onAdvanceBatch?()
+    }
+
     private func discard() {
         stopPlayback()
         store.discardCompressedResult(result)
         onDiscard()
-        dismiss()
+        if dismissAfterDiscard {
+            dismiss()
+        }
     }
 }

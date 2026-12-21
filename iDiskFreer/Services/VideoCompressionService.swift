@@ -415,6 +415,8 @@ enum VideoCompressionService {
         var addedLocalIdentifier: String?
         var removedLocalIdentifiers: [String] = []
         var updatedLocalIdentifier: String?
+        var deleteCancelled = false
+        var deleteFailedMessage: String?
     }
 
     static func savePhotoCopy(
@@ -446,50 +448,30 @@ enum VideoCompressionService {
         compressedURL: URL,
         progress: (@Sendable (CompressionSaveProgress) -> Void)? = nil
     ) async throws -> PhotoLibraryUpdate {
-        progress?(.step("Preparing to replace the Photos video…", fraction: 0.05))
-        let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
-        guard let asset = fetch.firstObject else {
-            throw VideoCompressionError.sourceUnavailable
-        }
-        let capture = PhotoCaptureMetadata(creationDate: asset.creationDate, location: asset.location)
-        guard asset.canPerform(.content) else {
-            let added = try await savePhotoCopy(from: compressedURL, photoLocalIdentifier: localIdentifier, progress: progress)
-            progress?(.step("Removing the original Photos item…", fraction: 0.85))
-            try await PhotosInventoryService.deleteAssets(localIdentifiers: [localIdentifier])
-            progress?(.step("Replaced the original.", fraction: 1))
-            return PhotoLibraryUpdate(
-                addedLocalIdentifier: added,
-                removedLocalIdentifiers: [localIdentifier]
-            )
-        }
-
-        progress?(.step("Opening the Photos video for editing…", fraction: 0.15))
-        let input = try await requestEditingInput(for: asset)
-        let output = PHContentEditingOutput(contentEditingInput: input)
-        if FileManager.default.fileExists(atPath: output.renderedContentURL.path) {
-            try FileManager.default.removeItem(at: output.renderedContentURL)
-        }
-        progress?(.step("Copying the compressed video…", fraction: 0.25))
-        try await copyFile(from: compressedURL, to: output.renderedContentURL) { copied, total in
-            let fraction = total > 0 ? 0.25 + (0.45 * Double(copied) / Double(total)) : 0.4
-            progress?(.bytes("Copying the compressed video", copied: copied, total: total, fraction: fraction))
-        }
-        output.adjustmentData = PHAdjustmentData(
-            formatIdentifier: "com.freynolds.iDiskFreer.compress",
-            formatVersion: "1",
-            data: Data("hevc".utf8)
+        let added = try await savePhotoCopy(
+            from: compressedURL,
+            photoLocalIdentifier: localIdentifier,
+            progress: progress
         )
-        progress?(.step("Writing the replacement into Photos…", fraction: 0.75))
-        try await PHPhotoLibrary.shared().performChanges {
-            let request = PHAssetChangeRequest(for: asset)
-            request.contentEditingOutput = output
-            request.creationDate = capture.creationDate
-            request.location = capture.location
+        progress?(.step("Confirm the delete in Photos. The compressed copy is already saved.", fraction: 0.9))
+        do {
+            try await PhotosInventoryService.deleteAssets(localIdentifiers: [localIdentifier])
+        } catch {
+            if PhotosInventoryService.isDeleteCancelled(error) {
+                progress?(.step("Saved the compressed copy. The original was kept.", fraction: 1))
+                return PhotoLibraryUpdate(addedLocalIdentifier: added, deleteCancelled: true)
+            }
+            let message = ErrorText.detailed(
+                error,
+                context: "The compressed copy was saved, but Photos did not delete the original"
+            )
+            return PhotoLibraryUpdate(addedLocalIdentifier: added, deleteFailedMessage: message)
         }
-        progress?(.step("Keeping the original date and location…", fraction: 0.9))
-        try await applyPhotoCaptureMetadata(localIdentifier: localIdentifier, capture: capture)
-        progress?(.step("Replaced the original.", fraction: 1))
-        return PhotoLibraryUpdate(updatedLocalIdentifier: localIdentifier)
+        progress?(.step("Moved the original to Recently Deleted.", fraction: 1))
+        return PhotoLibraryUpdate(
+            addedLocalIdentifier: added,
+            removedLocalIdentifiers: [localIdentifier]
+        )
     }
 
     static func saveFileCopy(
@@ -1301,23 +1283,6 @@ enum VideoCompressionService {
         throw VideoCompressionError.writerFailed("The iCloud video did not finish downloading.")
     }
 
-    private static func requestEditingInput(for asset: PHAsset) async throws -> PHContentEditingInput {
-        try await withCheckedThrowingContinuation { continuation in
-            let resumeOnce = ResumeOnce()
-            let options = PHContentEditingInputRequestOptions()
-            options.isNetworkAccessAllowed = true
-            asset.requestContentEditingInput(with: options) { input, info in
-                if let input {
-                    let box = EditingInputBox(input)
-                    resumeOnce.run { continuation.resume(returning: box.input) }
-                    return
-                }
-                let error = (info[PHContentEditingInputErrorKey] as? Error) ?? VideoCompressionError.sourceUnavailable
-                resumeOnce.run { continuation.resume(throwing: error) }
-            }
-        }
-    }
-
     private static func coordinatedWrite(to url: URL, body: (URL) throws -> Void) throws {
         var coordinatorError: NSError?
         var writeError: Error?
@@ -1425,11 +1390,6 @@ private final class AssetBox: @unchecked Sendable {
 
 private final class MetadataLoadBox: @unchecked Sendable {
     var items: [AVMetadataItem] = []
-}
-
-private final class EditingInputBox: @unchecked Sendable {
-    let input: PHContentEditingInput
-    init(_ input: PHContentEditingInput) { self.input = input }
 }
 
 private final class CompressionFailure: @unchecked Sendable {

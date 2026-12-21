@@ -5,6 +5,8 @@ struct PhotosInventoryView: View {
     @State private var isSelecting = false
     @State private var selectedIDs: Set<String> = []
     @State private var confirmDelete = false
+    @State private var batchVideos: [InventoryItem] = []
+    @State private var showBatch = false
 
     var body: some View {
         @Bindable var store = store
@@ -31,13 +33,20 @@ struct PhotosInventoryView: View {
                             }
                         }
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        if isSelecting {
+                    if isSelecting {
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            Button("Compress") {
+                                batchVideos = selectedVideos
+                                showBatch = true
+                            }
+                            .disabled(selectedVideos.isEmpty || store.isCompressing)
                             Button("Delete", role: .destructive) {
                                 confirmDelete = true
                             }
                             .disabled(selectedIDs.isEmpty || store.isDeleting)
-                        } else {
+                        }
+                    } else {
+                        ToolbarItem(placement: .topBarTrailing) {
                             Button("Rescan") {
                                 Task { await store.scanPhotos() }
                             }
@@ -65,6 +74,15 @@ struct PhotosInventoryView: View {
                 }
             } message: {
                 Text("Photos moves deleted items to Recently Deleted. Space is fully freed after Recently Deleted is emptied.")
+            }
+            .fullScreenCover(isPresented: $showBatch, onDismiss: {
+                store.cancelPrefetch()
+            }) {
+                BatchCompressionView(
+                    items: batchVideos,
+                    skippedCount: max(selectedIDs.count - batchVideos.count, 0)
+                )
+                .environment(store)
             }
             .task {
                 store.refreshAccessAndStorage()
@@ -166,6 +184,10 @@ struct PhotosInventoryView: View {
             selectedIDs.removeAll()
             isSelecting = false
         }
+    }
+
+    private var selectedVideos: [InventoryItem] {
+        CompressionBatch.videos(in: store.filteredPhotoItems, selectedIDs: selectedIDs)
     }
 
     private var photoKinds: [InventoryKind] {

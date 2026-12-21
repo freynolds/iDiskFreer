@@ -141,6 +141,24 @@ enum PhotosInventoryService {
         )
     }
 
+    static func isDeleteCancelled(_ error: Error) -> Bool {
+        isDeleteCancelled(error, depth: 0)
+    }
+
+    private static func isDeleteCancelled(_ error: Error, depth: Int) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == PHPhotosErrorDomain, nsError.code == PHPhotosError.userCancelled.rawValue {
+            return true
+        }
+        if nsError.domain == NSCocoaErrorDomain, nsError.code == NSUserCancelledError {
+            return true
+        }
+        guard depth < 4, let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error else {
+            return false
+        }
+        return isDeleteCancelled(underlying, depth: depth + 1)
+    }
+
     static func deleteAssets(localIdentifiers: [String]) async throws {
         let fetch = PHAsset.fetchAssets(withLocalIdentifiers: localIdentifiers, options: nil)
         var assets: [PHAsset] = []

@@ -2,6 +2,7 @@ import AVFoundation
 import CoreLocation
 import CoreMedia
 import Foundation
+import Photos
 import Testing
 @testable import iDiskFreer
 
@@ -321,6 +322,53 @@ struct InventoryQueryTests {
         ])
         #expect(top[0].knownByteCount == 50)
         #expect(top[0].itemCount == 2)
+    }
+
+    @Test func batchKeepsSelectedVideosInListOrder() {
+        let items = [
+            sample(name: "photo", kind: .photo, bytes: 1),
+            sample(name: "second", kind: .video, bytes: 2),
+            sample(name: "first", kind: .videoFile, bytes: 3, path: "first.mov"),
+            sample(name: "screen", kind: .screenRecording, bytes: 4),
+            sample(name: "skipped", kind: .video, bytes: 5),
+        ]
+        let videos = CompressionBatch.videos(
+            in: items,
+            selectedIDs: ["photo", "second", "first", "screen"]
+        )
+        #expect(videos.map(\.name) == ["second", "first", "screen"])
+        #expect(CompressionBatch.nextItem(in: videos, after: 0)?.name == "first")
+        #expect(CompressionBatch.nextItem(in: videos, after: 1)?.name == "screen")
+        #expect(CompressionBatch.nextItem(in: videos, after: 2) == nil)
+    }
+
+    @Test func photosDeleteCancelIsRecognized() {
+        let cancelled = NSError(
+            domain: PHPhotosErrorDomain,
+            code: PHPhotosError.userCancelled.rawValue
+        )
+        #expect(PhotosInventoryService.isDeleteCancelled(cancelled))
+
+        let wrapped = NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSUserCancelledError,
+            userInfo: [NSUnderlyingErrorKey: cancelled]
+        )
+        #expect(PhotosInventoryService.isDeleteCancelled(wrapped))
+        #expect(PhotosInventoryService.isDeleteCancelled(NSError(domain: PHPhotosErrorDomain, code: 1)) == false)
+    }
+
+    @Test func photoReplaceRemovesOriginalAndKeepsTheSavedCopy() {
+        let original = sample(name: "DJI_0001.MP4", kind: .video, bytes: 900, photoLocalIdentifier: "original")
+        let kept = sample(name: "IMG_0002.HEIC", bytes: 20, photoLocalIdentifier: "kept")
+        let saved = sample(name: "Compressed.mov", kind: .video, bytes: 200, photoLocalIdentifier: "saved")
+        let removed = InventoryEdits.removePhotos(
+            from: [original, kept],
+            localIdentifiers: [original.photoLocalIdentifier ?? ""]
+        )
+        let after = InventoryEdits.upsertPhoto(in: removed, item: saved)
+        #expect(after.map(\.photoLocalIdentifier) == ["saved", "kept"])
+        #expect(after.map(\.byteCount) == [200, 20])
     }
 
     @Test func photoSaveUpdatesOneItemWithoutReplacingTheLibrary() {

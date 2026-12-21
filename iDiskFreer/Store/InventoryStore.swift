@@ -45,6 +45,10 @@ final class InventoryStore {
     var compressionBackgroundNote: String?
     var stayOnCompressionScreen = false
     var previewPlaybackStopID = 0
+    var nextDownloadItemName: String?
+    var nextDownloadProgress: CompressionProgress?
+    var nextDownloadNote: String?
+    var replaceDeleteCancelled = false
 
     let log = AppLog.shared
     private var previewPlayers: [ObjectIdentifier: AVPlayer] = [:]
@@ -53,6 +57,9 @@ final class InventoryStore {
     private var filesScanTask: Task<Void, Never>?
     private var compressionBusy = false
     private var compressionWaiters: [CheckedContinuation<Void, Never>] = []
+    private var prefetchJob: PrefetchJob?
+    private var prefetchedSources: [String: PrefetchedSource] = [:]
+    private var consumedPrefetchIDs: Set<String> = []
     private let bookmarkDefaultsKey = "iDiskFreer.driveFolderBookmark"
     private let folderNameDefaultsKey = "iDiskFreer.driveFolderName"
 
@@ -399,7 +406,31 @@ final class InventoryStore {
         var accessedFolder: URL?
         var photoIdentifier: String?
         var originalURL: URL?
-        if let identifier = item.photoLocalIdentifier {
+        if prefetchJob?.itemID == item.id, let nextDownloadProgress {
+            progress(nextDownloadProgress)
+        }
+        if let prepared = await takePreparedSource(for: item) {
+            if item.photoLocalIdentifier != nil {
+                asset = AVURLAsset(url: prepared)
+                originalURL = prepared
+                photoIdentifier = item.photoLocalIdentifier
+            } else if item.relativePath != nil {
+                let folderURL = try resolvedFolderURL()
+                if folderURL.startAccessingSecurityScopedResource() {
+                    accessedFolder = folderURL
+                }
+                asset = AVURLAsset(url: prepared)
+                originalURL = prepared
+            } else {
+                throw VideoCompressionError.sourceUnavailable
+            }
+            progress(.transfer(
+                phase: .opening,
+                completedBytes: item.byteCount,
+                totalBytes: item.byteCount,
+                fraction: 1
+            ))
+        } else if let identifier = item.photoLocalIdentifier {
             let loaded = try await VideoCompressionService.loadPhotoAsset(
                 localIdentifier: identifier,
                 expectedBytes: item.byteCount,
@@ -457,6 +488,7 @@ final class InventoryStore {
         isSavingCompression = true
         compressionError = nil
         compressionSaveMessage = nil
+        replaceDeleteCancelled = false
         compressionSaveProgress = .step("Saving a smaller copy…", fraction: 0.02)
         UIApplication.shared.isIdleTimerDisabled = true
         defer {
@@ -518,11 +550,25 @@ final class InventoryStore {
         }
     }
 
-    func replaceOriginal(_ item: InventoryItem, with result: CompressionResult) async -> Bool {
+    func prepareCompressionReview() {
+        replaceDeleteCancelled = false
+        compressionError = nil
+        compressionSaveMessage = nil
+    }
+
+    func replaceOriginal(
+        _ item: InventoryItem,
+        with result: CompressionResult,
+        prefetching next: InventoryItem? = nil
+    ) async -> Bool {
+        if let next {
+            prefetchDownload(of: next)
+        }
         isSavingCompression = true
         compressionError = nil
         compressionSaveMessage = nil
-        compressionSaveProgress = .step("Replacing the original…", fraction: 0.02)
+        replaceDeleteCancelled = false
+        compressionSaveProgress = .step("Saving the compressed video…", fraction: 0.02)
         UIApplication.shared.isIdleTimerDisabled = true
         defer {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -538,27 +584,18 @@ final class InventoryStore {
                         self?.compressionSaveProgress = progress
                     }
                 }
-                photoItems = InventoryEdits.removePhotos(
-                    from: photoItems,
-                    localIdentifiers: update.removedLocalIdentifiers
-                )
-                if let added = update.addedLocalIdentifier {
-                    photoItems = InventoryEdits.upsertPhoto(
-                        in: photoItems,
-                        item: PhotosInventoryService.item(
-                            localIdentifier: added,
-                            byteCount: result.compressedByteCount
-                        )
-                    )
+                applyPhotoLibraryUpdate(update, compressedByteCount: result.compressedByteCount)
+                if update.deleteCancelled {
+                    compressionSaveMessage = "Saved the compressed copy. Photos delete was cancelled, so the original is still there."
+                    replaceDeleteCancelled = true
+                    refreshCacheSize()
+                    return false
                 }
-                if let updated = update.updatedLocalIdentifier {
-                    photoItems = InventoryEdits.upsertPhoto(
-                        in: photoItems,
-                        item: PhotosInventoryService.item(
-                            localIdentifier: updated,
-                            byteCount: result.compressedByteCount
-                        )
-                    )
+                if let message = update.deleteFailedMessage {
+                    compressionError = message
+                    replaceDeleteCancelled = true
+                    refreshCacheSize()
+                    return false
                 }
             } else if let relativePath = item.relativePath {
                 let folderURL = try resolvedFolderURL()
@@ -586,8 +623,13 @@ final class InventoryStore {
             log.info("replaced original with compressed video compressed=\(result.compressedByteCount)")
             deviceStorage = DeviceStorageService.currentSnapshot()
             refreshCacheSize()
-            compressionSaveProgress = .step("Replaced the original.", fraction: 1)
-            compressionSaveMessage = "Replaced the original."
+            if item.photoLocalIdentifier != nil {
+                compressionSaveProgress = .step("Moved the original to Recently Deleted.", fraction: 1)
+                compressionSaveMessage = "Saved the compressed video and moved the original to Recently Deleted. Empty Recently Deleted in Photos to free the space."
+            } else {
+                compressionSaveProgress = .step("Replaced the original.", fraction: 1)
+                compressionSaveMessage = "Replaced the original."
+            }
             return true
         } catch {
             compressionError = ErrorText.detailed(error, context: "Could not replace the original")
@@ -622,10 +664,258 @@ final class InventoryStore {
         )
     }
 
+    func prefetchDownload(of item: InventoryItem) {
+        guard item.isCompressibleVideo else { return }
+        if prefetchedSources[item.id] != nil { return }
+        if prefetchJob?.itemID == item.id { return }
+        cancelInFlightPrefetch()
+        deviceStorage = DeviceStorageService.currentSnapshot()
+        if let message = CompressionSpaceCheck.blockMessage(for: item, availableBytes: deviceStorage?.availableBytes) {
+            nextDownloadItemName = item.name
+            nextDownloadProgress = nil
+            nextDownloadNote = message
+            log.info("prefetch skipped for free space name=\(item.name)")
+            return
+        }
+
+        nextDownloadNote = nil
+        nextDownloadItemName = item.name
+        nextDownloadProgress = .transfer(
+            phase: .downloading,
+            completedBytes: 0,
+            totalBytes: item.byteCount,
+            fraction: 0
+        )
+        let flag = CompressionCancelFlag()
+        let itemID = item.id
+        let itemName = item.name
+        let task = Task { @MainActor [weak self] () -> PrefetchedSource in
+            guard let self else { throw VideoCompressionError.cancelled }
+            return try await self.downloadPrefetchSource(item, cancelFlag: flag)
+        }
+        prefetchJob = PrefetchJob(itemID: itemID, task: task, cancelFlag: flag)
+        Task { @MainActor [weak self] in
+            do {
+                let source = try await task.value
+                self?.storePrefetchResult(source, itemID: itemID, name: itemName)
+            } catch {
+                self?.storePrefetchFailure(itemID: itemID, name: itemName, error: error)
+            }
+        }
+    }
+
+    func cancelPrefetch() {
+        cancelInFlightPrefetch()
+        for source in prefetchedSources.values where source.removeWhenCancelled {
+            try? FileManager.default.removeItem(at: source.url)
+        }
+        prefetchedSources.removeAll()
+        consumedPrefetchIDs.removeAll()
+        clearNextDownloadDisplay()
+    }
+
+    func deleteOriginalPhoto(_ item: InventoryItem, prefetching next: InventoryItem? = nil) async -> Bool {
+        guard let identifier = item.photoLocalIdentifier else { return false }
+        if let next {
+            prefetchDownload(of: next)
+        }
+        isSavingCompression = true
+        compressionError = nil
+        compressionSaveMessage = nil
+        replaceDeleteCancelled = false
+        compressionSaveProgress = .step("Confirm the delete in Photos. The compressed copy is already saved.", fraction: 0.7)
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer {
+            UIApplication.shared.isIdleTimerDisabled = false
+            isSavingCompression = false
+        }
+        do {
+            try await PhotosInventoryService.deleteAssets(localIdentifiers: [identifier])
+            photoItems = InventoryEdits.removePhotos(from: photoItems, localIdentifiers: [identifier])
+            deviceStorage = DeviceStorageService.currentSnapshot()
+            compressionSaveProgress = .step("Moved the original to Recently Deleted.", fraction: 1)
+            compressionSaveMessage = "Moved the original to Recently Deleted. Empty Recently Deleted in Photos to free the space."
+            log.info("deleted original photo after saved copy id=\(identifier)")
+            return true
+        } catch {
+            if PhotosInventoryService.isDeleteCancelled(error) {
+                compressionSaveMessage = "Photos delete was cancelled, so the original is still there."
+                replaceDeleteCancelled = true
+                return false
+            }
+            compressionError = ErrorText.detailed(error, context: "Could not delete the original")
+            log.error(error, context: "deleteOriginalPhoto failed")
+            replaceDeleteCancelled = true
+            return false
+        }
+    }
+
     func discardCompressedResult(_ result: CompressionResult) {
         stopPreviewPlayback()
         try? FileManager.default.removeItem(at: result.outputURL)
         refreshCacheSize()
         log.info("discarded compressed result path=\(result.outputURL.lastPathComponent)")
     }
+
+    private func applyPhotoLibraryUpdate(
+        _ update: VideoCompressionService.PhotoLibraryUpdate,
+        compressedByteCount: Int64
+    ) {
+        if let added = update.addedLocalIdentifier {
+            photoItems = InventoryEdits.upsertPhoto(
+                in: photoItems,
+                item: PhotosInventoryService.item(
+                    localIdentifier: added,
+                    byteCount: compressedByteCount
+                )
+            )
+        }
+        photoItems = InventoryEdits.removePhotos(
+            from: photoItems,
+            localIdentifiers: update.removedLocalIdentifiers
+        )
+        if let updated = update.updatedLocalIdentifier {
+            photoItems = InventoryEdits.upsertPhoto(
+                in: photoItems,
+                item: PhotosInventoryService.item(
+                    localIdentifier: updated,
+                    byteCount: compressedByteCount
+                )
+            )
+        }
+    }
+
+    private func downloadPrefetchSource(
+        _ item: InventoryItem,
+        cancelFlag: CompressionCancelFlag
+    ) async throws -> PrefetchedSource {
+        let progress: @Sendable (CompressionProgress) -> Void = { [weak self] value in
+            Task { @MainActor in
+                self?.notePrefetchProgress(value, itemID: item.id, itemName: item.name)
+            }
+        }
+        if let identifier = item.photoLocalIdentifier {
+            let loaded = try await VideoCompressionService.loadPhotoAsset(
+                localIdentifier: identifier,
+                expectedBytes: item.byteCount,
+                cancelFlag: cancelFlag,
+                progress: progress
+            )
+            guard let url = loaded.sourceURL else {
+                throw VideoCompressionError.sourceUnavailable
+            }
+            return PrefetchedSource(url: url, removeWhenCancelled: true)
+        }
+        if let relativePath = item.relativePath {
+            let folderURL = try resolvedFolderURL()
+            let accessed = folderURL.startAccessingSecurityScopedResource()
+            defer {
+                if accessed { folderURL.stopAccessingSecurityScopedResource() }
+            }
+            let fileURL = try await VideoCompressionService.prepareFileForCompression(
+                folderURL: folderURL,
+                relativePath: relativePath,
+                expectedBytes: item.byteCount,
+                cancelFlag: cancelFlag,
+                progress: progress
+            )
+            return PrefetchedSource(url: fileURL, removeWhenCancelled: false)
+        }
+        throw VideoCompressionError.sourceUnavailable
+    }
+
+    private func notePrefetchProgress(_ value: CompressionProgress, itemID: String, itemName: String) {
+        guard prefetchJob?.itemID == itemID else { return }
+        nextDownloadItemName = itemName
+        nextDownloadProgress = value
+        if isCompressing, compressionItemName == itemName {
+            publish(value, progress: { _ in })
+        }
+    }
+
+    private func storePrefetchResult(_ source: PrefetchedSource, itemID: String, name: String) {
+        if consumedPrefetchIDs.contains(itemID) { return }
+        guard prefetchJob?.itemID == itemID else {
+            if source.removeWhenCancelled {
+                try? FileManager.default.removeItem(at: source.url)
+            }
+            return
+        }
+        prefetchJob = nil
+        prefetchedSources[itemID] = source
+        nextDownloadItemName = name
+        nextDownloadNote = "\(name) is downloaded and waiting to compress."
+    }
+
+    private func storePrefetchFailure(itemID: String, name: String, error: Error) {
+        if consumedPrefetchIDs.contains(itemID) { return }
+        guard prefetchJob?.itemID == itemID else { return }
+        prefetchJob = nil
+        if isPrefetchCancellation(error) {
+            if nextDownloadItemName == name {
+                clearNextDownloadDisplay()
+            }
+            return
+        }
+        nextDownloadItemName = name
+        nextDownloadProgress = nil
+        nextDownloadNote = "The next video will download when its turn starts."
+        log.info("prefetch failed name=\(name) error=\(error.localizedDescription)")
+    }
+
+    private func takePreparedSource(for item: InventoryItem) async -> URL? {
+        if let ready = prefetchedSources.removeValue(forKey: item.id) {
+            clearNextDownloadDisplay()
+            return ready.url
+        }
+        guard let job = prefetchJob, job.itemID == item.id else { return nil }
+        consumedPrefetchIDs.insert(item.id)
+        do {
+            let source = try await job.task.value
+            if prefetchJob?.itemID == item.id {
+                prefetchJob = nil
+            }
+            prefetchedSources.removeValue(forKey: item.id)
+            clearNextDownloadDisplay()
+            return source.url
+        } catch {
+            if prefetchJob?.itemID == item.id {
+                prefetchJob = nil
+            }
+            clearNextDownloadDisplay()
+            log.info("prefetch was not ready name=\(item.name) error=\(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    private func cancelInFlightPrefetch() {
+        prefetchJob?.cancelFlag.cancel()
+        prefetchJob?.task.cancel()
+        prefetchJob = nil
+    }
+
+    private func clearNextDownloadDisplay() {
+        nextDownloadItemName = nil
+        nextDownloadProgress = nil
+        nextDownloadNote = nil
+    }
+
+    private func isPrefetchCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let compression = error as? VideoCompressionError, case .cancelled = compression {
+            return true
+        }
+        return false
+    }
+}
+
+private struct PrefetchedSource: Sendable {
+    var url: URL
+    var removeWhenCancelled: Bool
+}
+
+private struct PrefetchJob {
+    var itemID: String
+    var task: Task<PrefetchedSource, Error>
+    var cancelFlag: CompressionCancelFlag
 }
