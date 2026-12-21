@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreLocation
 import CoreMedia
 import Foundation
 import Photos
@@ -278,6 +279,7 @@ enum VideoCompressionService {
         settings: CompressionSettings,
         outputURL: URL,
         cancelFlag: CompressionCancelFlag,
+        photoLocalIdentifier: String? = nil,
         progress: @escaping @Sendable (CompressionProgress) -> Void
     ) async throws -> CompressionResult {
         let box = AssetBox(asset)
@@ -288,6 +290,7 @@ enum VideoCompressionService {
                 settings: settings,
                 outputURL: outputURL,
                 cancelFlag: cancelFlag,
+                photoLocalIdentifier: photoLocalIdentifier,
                 progress: progress
             )
         }.value
@@ -384,10 +387,18 @@ enum VideoCompressionService {
         return fileURL
     }
 
-    static func savePhotoCopy(from url: URL) async throws {
+    static func savePhotoCopy(from url: URL, photoLocalIdentifier: String? = nil) async throws {
+        let capture = photoLocalIdentifier.flatMap(photoCaptureMetadata(for:))
+        var placeholder: PHObjectPlaceholder?
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
             request.addResource(with: .video, fileURL: url, options: nil)
+            request.creationDate = capture?.creationDate
+            request.location = capture?.location
+            placeholder = request.placeholderForCreatedAsset
+        }
+        if let identifier = placeholder?.localIdentifier {
+            try await applyPhotoCaptureMetadata(localIdentifier: identifier, capture: capture)
         }
     }
 
@@ -396,8 +407,9 @@ enum VideoCompressionService {
         guard let asset = fetch.firstObject else {
             throw VideoCompressionError.sourceUnavailable
         }
+        let capture = PhotoCaptureMetadata(creationDate: asset.creationDate, location: asset.location)
         guard asset.canPerform(.content) else {
-            try await savePhotoCopy(from: compressedURL)
+            try await savePhotoCopy(from: compressedURL, photoLocalIdentifier: localIdentifier)
             try await PhotosInventoryService.deleteAssets(localIdentifiers: [localIdentifier])
             return
         }
@@ -414,8 +426,12 @@ enum VideoCompressionService {
             data: Data("hevc".utf8)
         )
         try await PHPhotoLibrary.shared().performChanges {
-            PHAssetChangeRequest(for: asset).contentEditingOutput = output
+            let request = PHAssetChangeRequest(for: asset)
+            request.contentEditingOutput = output
+            request.creationDate = capture.creationDate
+            request.location = capture.location
         }
+        try await applyPhotoCaptureMetadata(localIdentifier: localIdentifier, capture: capture)
     }
 
     static func saveFileCopy(folderURL: URL, relativePath: String, compressedURL: URL) throws -> String {
@@ -429,8 +445,10 @@ enum VideoCompressionService {
             index += 1
         }
         let destination = directory.appendingPathComponent(candidate)
+        let originalDates = fileDates(at: original)
         try coordinatedWrite(to: destination) { url in
             try FileManager.default.copyItem(at: compressedURL, to: url)
+            applyFileDates(originalDates, to: url)
         }
         let parent = (relativePath as NSString).deletingLastPathComponent
         return parent.isEmpty ? candidate : "\(parent)/\(candidate)"
@@ -438,12 +456,14 @@ enum VideoCompressionService {
 
     static func replaceFile(folderURL: URL, relativePath: String, compressedURL: URL) throws {
         let destination = DriveInventoryService.fileURL(folderURL: folderURL, relativePath: relativePath)
+        let originalDates = fileDates(at: destination)
         try coordinatedWrite(to: destination) { url in
             if FileManager.default.fileExists(atPath: url.path) {
                 _ = try FileManager.default.replaceItemAt(url, withItemAt: compressedURL)
             } else {
                 try FileManager.default.copyItem(at: compressedURL, to: url)
             }
+            applyFileDates(originalDates, to: url)
         }
     }
 
@@ -453,6 +473,7 @@ enum VideoCompressionService {
         settings: CompressionSettings,
         outputURL: URL,
         cancelFlag: CompressionCancelFlag,
+        photoLocalIdentifier: String?,
         progress: @escaping @Sendable (CompressionProgress) -> Void
     ) throws -> CompressionResult {
         let stepCount = 5
@@ -479,6 +500,14 @@ enum VideoCompressionService {
             audioSemaphore.signal()
         }
         audioSemaphore.wait()
+
+        var metadataTracks: [AVAssetTrack] = []
+        let metadataSemaphore = DispatchSemaphore(value: 0)
+        asset.loadTracks(withMediaType: .metadata) { tracks, _ in
+            metadataTracks = tracks ?? []
+            metadataSemaphore.signal()
+        }
+        metadataSemaphore.wait()
         try cancelFlag.throwIfCancelled()
         progress(.encoding(step: 2, of: stepCount, name: "Preparing the encoder", fraction: 0))
 
@@ -538,6 +567,7 @@ enum VideoCompressionService {
 
         let reader = try AVAssetReader(asset: asset)
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
+        writer.metadata = preservedMetadata(from: asset, photoLocalIdentifier: photoLocalIdentifier)
 
         let readerVideo = AVAssetReaderTrackOutput(
             track: videoTrack,
@@ -610,6 +640,18 @@ enum VideoCompressionService {
             }
         }
 
+        var metadataPairs: [(AVAssetReaderTrackOutput, AVAssetWriterInput)] = []
+        for track in metadataTracks {
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+            let hint = track.formatDescriptions.first.map { $0 as! CMFormatDescription }
+            let input = AVAssetWriterInput(mediaType: .metadata, outputSettings: nil, sourceFormatHint: hint)
+            if reader.canAdd(output), writer.canAdd(input) {
+                reader.add(output)
+                writer.add(input)
+                metadataPairs.append((output, input))
+            }
+        }
+
         try cancelFlag.throwIfCancelled()
         progress(.encoding(step: 3, of: stepCount, name: "Encoding video", fraction: 0))
 
@@ -628,6 +670,7 @@ enum VideoCompressionService {
         let failure = CompressionFailure()
         let videoDone = CompressionFailure()
         let audioDone = CompressionFailure()
+        let metadataQueue = DispatchQueue(label: "com.freynolds.iDiskFreer.compress.metadata")
 
         group.enter()
         writerVideo.requestMediaDataWhenReady(on: videoQueue) {
@@ -680,6 +723,29 @@ enum VideoCompressionService {
             }
         }
 
+        for (readerMetadata, writerMetadata) in metadataPairs {
+            let metadataDone = CompressionFailure()
+            group.enter()
+            writerMetadata.requestMediaDataWhenReady(on: metadataQueue) {
+                while writerMetadata.isReadyForMoreMediaData {
+                    if cancelFlag.isCancelled {
+                        failure.store(VideoCompressionError.cancelled)
+                        finishInput(writerMetadata, group: group, done: metadataDone)
+                        return
+                    }
+                    guard let sample = readerMetadata.copyNextSampleBuffer() else {
+                        finishInput(writerMetadata, group: group, done: metadataDone)
+                        return
+                    }
+                    if !writerMetadata.append(sample) {
+                        failure.store(writer.error)
+                        finishInput(writerMetadata, group: group, done: metadataDone)
+                        return
+                    }
+                }
+            }
+        }
+
         group.wait()
         try cancelFlag.throwIfCancelled()
         progress(.encoding(step: 5, of: stepCount, name: "Finishing the compressed file", fraction: 0.99))
@@ -695,6 +761,10 @@ enum VideoCompressionService {
         }
         guard writer.status == .completed else {
             throw VideoCompressionError.writerFailed("The compressed video was not written.")
+        }
+
+        if let urlAsset = asset as? AVURLAsset {
+            applyFileDates(fileDates(at: urlAsset.url), to: outputURL)
         }
 
         let compressedSize = (try? outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
@@ -719,6 +789,179 @@ enum VideoCompressionService {
             targetAudioBitrate: targetAudioBitrate ?? audioSourceBitrate.map { Int($0.rounded()) },
             estimatedAudioSavings: audioTrack == nil ? nil : estimatedAudioSavings
         )
+    }
+
+    struct PhotoCaptureMetadata: Sendable {
+        let creationDate: Date?
+        let location: CLLocation?
+    }
+
+    struct FileDates: Sendable {
+        let creationDate: Date?
+        let modificationDate: Date?
+    }
+
+    static func iso6709String(for location: CLLocation) -> String {
+        let latitude = location.coordinate.latitude
+        let longitude = location.coordinate.longitude
+        if location.verticalAccuracy >= 0 {
+            return String(format: "%+08.4f%+09.4f%+08.3f/", latitude, longitude, location.altitude)
+        }
+        return String(format: "%+08.4f%+09.4f/", latitude, longitude)
+    }
+
+    static func photoCaptureMetadata(for localIdentifier: String) -> PhotoCaptureMetadata? {
+        let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
+        guard let asset = fetch.firstObject else { return nil }
+        return PhotoCaptureMetadata(creationDate: asset.creationDate, location: asset.location)
+    }
+
+    private static func preservedMetadata(from asset: AVAsset, photoLocalIdentifier: String?) -> [AVMetadataItem] {
+        var items = loadedMetadata(from: asset)
+        let capture = photoLocalIdentifier.flatMap(photoCaptureMetadata(for:))
+        if let location = capture?.location, !containsLocation(items) {
+            items.append(locationMetadataItem(location))
+            items.append(commonLocationMetadataItem(location))
+        }
+        if let creationDate = capture?.creationDate, !containsCreationDate(items) {
+            items.append(creationDateMetadataItem(creationDate))
+        }
+        AppLog.nonisolatedInfo("compress metadata items=\(items.count) location=\(containsLocation(items)) date=\(containsCreationDate(items))")
+        return items
+    }
+
+    private static func loadedMetadata(from asset: AVAsset) -> [AVMetadataItem] {
+        let box = MetadataLoadBox()
+        let semaphore = DispatchSemaphore(value: 0)
+        let assetBox = AssetBox(asset)
+        Task {
+            let loadedAsset = assetBox.asset
+            var collected = (try? await loadedAsset.load(.metadata)) ?? []
+            let formats = (try? await loadedAsset.load(.availableMetadataFormats)) ?? []
+            for format in formats {
+                let items = (try? await loadedAsset.loadMetadata(for: format)) ?? []
+                collected.append(contentsOf: items)
+            }
+            box.items = collected
+            semaphore.signal()
+        }
+        semaphore.wait()
+        return uniquedMetadata(box.items.filter(isWritableMetadata))
+    }
+
+    private static func isWritableMetadata(_ item: AVMetadataItem) -> Bool {
+        guard item.value != nil else { return false }
+        if let identifier = item.identifier?.rawValue {
+            return identifier.contains("location")
+                || identifier.contains("creation")
+                || identifier.contains("make")
+                || identifier.contains("model")
+                || identifier.contains("software")
+                || identifier.contains("camera")
+                || identifier.hasPrefix("mdta/")
+                || identifier.hasPrefix("uiso/")
+                || identifier.hasPrefix("itsk/")
+                || identifier.hasPrefix("itlk/")
+                || identifier.hasPrefix("comn/")
+        }
+        return item.keySpace == .quickTimeMetadata
+            || item.keySpace == .quickTimeUserData
+            || item.keySpace == .common
+            || item.keySpace == .isoUserData
+            || item.keySpace == .iTunes
+    }
+
+    private static func uniquedMetadata(_ items: [AVMetadataItem]) -> [AVMetadataItem] {
+        var seen: Set<String> = []
+        var unique: [AVMetadataItem] = []
+        for item in items {
+            let key = [
+                item.identifier?.rawValue ?? "",
+                item.keySpace?.rawValue ?? "",
+                String(describing: item.key),
+                String(describing: item.value),
+            ].joined(separator: "|")
+            if seen.insert(key).inserted {
+                unique.append(item)
+            }
+        }
+        return unique
+    }
+
+    private static func containsLocation(_ items: [AVMetadataItem]) -> Bool {
+        items.contains { item in
+            if item.identifier == .quickTimeMetadataLocationISO6709 || item.identifier == .commonIdentifierLocation {
+                return true
+            }
+            let identifier = item.identifier?.rawValue.lowercased() ?? ""
+            return identifier.contains("location")
+        }
+    }
+
+    private static func containsCreationDate(_ items: [AVMetadataItem]) -> Bool {
+        items.contains { item in
+            if item.identifier == .commonIdentifierCreationDate || item.identifier == .quickTimeMetadataCreationDate {
+                return true
+            }
+            let identifier = item.identifier?.rawValue.lowercased() ?? ""
+            return identifier.contains("creationdate") || identifier.contains("creation_date")
+        }
+    }
+
+    private static func locationMetadataItem(_ location: CLLocation) -> AVMetadataItem {
+        let item = AVMutableMetadataItem()
+        item.identifier = .quickTimeMetadataLocationISO6709
+        item.value = iso6709String(for: location) as NSString
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        return item
+    }
+
+    private static func commonLocationMetadataItem(_ location: CLLocation) -> AVMetadataItem {
+        let item = AVMutableMetadataItem()
+        item.identifier = .commonIdentifierLocation
+        item.value = iso6709String(for: location) as NSString
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        return item
+    }
+
+    private static func creationDateMetadataItem(_ date: Date) -> AVMetadataItem {
+        let item = AVMutableMetadataItem()
+        item.identifier = .commonIdentifierCreationDate
+        item.value = ISO8601DateFormatter().string(from: date) as NSString
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        return item
+    }
+
+    private static func applyPhotoCaptureMetadata(localIdentifier: String, capture: PhotoCaptureMetadata?) async throws {
+        guard let capture, capture.creationDate != nil || capture.location != nil else { return }
+        let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
+        guard let asset = fetch.firstObject else { return }
+        try await PHPhotoLibrary.shared().performChanges {
+            let request = PHAssetChangeRequest(for: asset)
+            if let creationDate = capture.creationDate {
+                request.creationDate = creationDate
+            }
+            if let location = capture.location {
+                request.location = location
+            }
+        }
+    }
+
+    private static func fileDates(at url: URL) -> FileDates {
+        let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+        return FileDates(creationDate: values?.creationDate, modificationDate: values?.contentModificationDate)
+    }
+
+    private static func applyFileDates(_ dates: FileDates, to url: URL) {
+        var attributes: [FileAttributeKey: Any] = [:]
+        if let creationDate = dates.creationDate {
+            attributes[.creationDate] = creationDate
+        }
+        if let modificationDate = dates.modificationDate {
+            attributes[.modificationDate] = modificationDate
+        }
+        guard !attributes.isEmpty else { return }
+        try? FileManager.default.setAttributes(attributes, ofItemAtPath: url.path)
     }
 
     private static func loadLocalPhotoMetadata(localIdentifier: String) async -> CompressionSourceMetadata? {
@@ -1054,6 +1297,10 @@ private final class ICloudDownloadMonitor {
 private final class AssetBox: @unchecked Sendable {
     let asset: AVAsset
     init(_ asset: AVAsset) { self.asset = asset }
+}
+
+private final class MetadataLoadBox: @unchecked Sendable {
+    var items: [AVMetadataItem] = []
 }
 
 private final class EditingInputBox: @unchecked Sendable {

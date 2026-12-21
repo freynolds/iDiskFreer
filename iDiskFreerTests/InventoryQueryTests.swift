@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreLocation
 import CoreMedia
 import Foundation
 import Testing
@@ -231,6 +232,17 @@ struct InventoryQueryTests {
         #expect(CompressionSpaceCheck.requiredBytes(for: local) == 500_000_000 + 200_000_000)
         #expect(CompressionSpaceCheck.blockMessage(for: local, availableBytes: 700_000_000) == nil)
         #expect(CompressionSpaceCheck.blockMessage(for: local, availableBytes: 600_000_000) != nil)
+    }
+
+    @Test func iso6709KeepsLatitudeLongitudeAndAltitude() {
+        let location = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: -34.6037, longitude: -58.3816),
+            altitude: 25,
+            horizontalAccuracy: 5,
+            verticalAccuracy: 5,
+            timestamp: now
+        )
+        #expect(VideoCompressionService.iso6709String(for: location) == "-34.6037-058.3816+025.000/")
     }
 
     @Test func fileURLPreservesQuotesColonsAccentsAndTrailingSpaces() {

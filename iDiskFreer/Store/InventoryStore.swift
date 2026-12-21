@@ -387,6 +387,7 @@ final class InventoryStore {
     ) async throws -> CompressionResult {
         let asset: AVAsset
         var accessedFolder: URL?
+        var photoIdentifier: String?
         if let identifier = item.photoLocalIdentifier {
             asset = try await VideoCompressionService.loadPhotoAsset(
                 localIdentifier: identifier,
@@ -394,6 +395,7 @@ final class InventoryStore {
                 cancelFlag: cancelFlag,
                 progress: progress
             )
+            photoIdentifier = identifier
         } else if let relativePath = item.relativePath {
             let folderURL = try resolvedFolderURL()
             if folderURL.startAccessingSecurityScopedResource() {
@@ -424,6 +426,7 @@ final class InventoryStore {
             settings: settings,
             outputURL: outputURL,
             cancelFlag: cancelFlag,
+            photoLocalIdentifier: photoIdentifier,
             progress: progress
         )
     }
@@ -440,7 +443,10 @@ final class InventoryStore {
         compressionError = nil
         do {
             if item.source == .photos {
-                try await VideoCompressionService.savePhotoCopy(from: result.outputURL)
+                try await VideoCompressionService.savePhotoCopy(
+                    from: result.outputURL,
+                    photoLocalIdentifier: item.photoLocalIdentifier
+                )
                 await scanPhotos()
             } else if item.relativePath != nil {
                 let folderURL = try resolvedFolderURL()
