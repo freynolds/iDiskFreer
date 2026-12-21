@@ -111,6 +111,7 @@ enum VideoCompressionError: LocalizedError {
     case noVideoTrack
     case writerFailed(String)
     case cancelled
+    case insufficientSpace(String)
 
     var errorDescription: String? {
         switch self {
@@ -124,6 +125,8 @@ enum VideoCompressionError: LocalizedError {
             message
         case .cancelled:
             "Compression was cancelled."
+        case .insufficientSpace(let message):
+            message
         }
     }
 }
@@ -274,7 +277,8 @@ enum VideoCompressionService {
         originalByteCount: Int64,
         settings: CompressionSettings,
         outputURL: URL,
-        progress: @escaping @Sendable (Double) -> Void
+        cancelFlag: CompressionCancelFlag,
+        progress: @escaping @Sendable (CompressionProgress) -> Void
     ) async throws -> CompressionResult {
         let box = AssetBox(asset)
         return try await Task.detached(priority: .userInitiated) {
@@ -283,26 +287,42 @@ enum VideoCompressionService {
                 originalByteCount: originalByteCount,
                 settings: settings,
                 outputURL: outputURL,
+                cancelFlag: cancelFlag,
                 progress: progress
             )
         }.value
     }
 
-    static func loadPhotoAsset(localIdentifier: String, progress: @escaping @Sendable (Double) -> Void) async throws -> AVAsset {
+    static func loadPhotoAsset(
+        localIdentifier: String,
+        expectedBytes: Int64?,
+        cancelFlag: CompressionCancelFlag,
+        progress: @escaping @Sendable (CompressionProgress) -> Void
+    ) async throws -> AVAsset {
         let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
         guard let asset = fetch.firstObject else {
             throw VideoCompressionError.sourceUnavailable
         }
+        progress(.transfer(phase: .downloading, completedBytes: 0, totalBytes: expectedBytes, fraction: 0))
         return try await withCheckedThrowingContinuation { continuation in
             let resumeOnce = ResumeOnce()
             let options = PHVideoRequestOptions()
             options.isNetworkAccessAllowed = true
             options.deliveryMode = .highQualityFormat
             options.version = .original
-            options.progressHandler = { value, _, _, _ in
-                progress(value)
+            options.progressHandler = { value, _, stop, _ in
+                if cancelFlag.isCancelled {
+                    stop.pointee = true
+                    return
+                }
+                let completed = expectedBytes.map { Int64((Double($0) * value).rounded()) }
+                progress(.transfer(phase: .downloading, completedBytes: completed, totalBytes: expectedBytes, fraction: value))
             }
             PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { avAsset, _, info in
+                if cancelFlag.isCancelled {
+                    resumeOnce.run { continuation.resume(throwing: VideoCompressionError.cancelled) }
+                    return
+                }
                 if let error = info?[PHImageErrorKey] as? Error {
                     resumeOnce.run { continuation.resume(throwing: error) }
                     return
@@ -311,20 +331,39 @@ enum VideoCompressionService {
                     resumeOnce.run { continuation.resume(throwing: VideoCompressionError.sourceUnavailable) }
                     return
                 }
+                progress(.transfer(phase: .downloading, completedBytes: expectedBytes, totalBytes: expectedBytes, fraction: 1))
                 let box = AssetBox(avAsset)
                 resumeOnce.run { continuation.resume(returning: box.asset) }
             }
         }
     }
 
-    static func prepareFileForCompression(folderURL: URL, relativePath: String) async throws -> URL {
+    static func prepareFileForCompression(
+        folderURL: URL,
+        relativePath: String,
+        expectedBytes: Int64?,
+        cancelFlag: CompressionCancelFlag,
+        progress: @escaping @Sendable (CompressionProgress) -> Void
+    ) async throws -> URL {
+        try cancelFlag.throwIfCancelled()
         let fileURL = DriveInventoryService.fileURL(folderURL: folderURL, relativePath: relativePath)
-        let values = try? fileURL.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
+        let values = try? fileURL.resourceValues(forKeys: [
+            .isUbiquitousItemKey,
+            .ubiquitousItemDownloadingStatusKey,
+            .fileSizeKey,
+            .fileAllocatedSizeKey,
+        ])
+        let total = expectedBytes ?? values?.fileSize.map(Int64.init)
         if values?.isUbiquitousItem == true, values?.ubiquitousItemDownloadingStatus == .notDownloaded {
             AppLog.nonisolatedInfo("compress downloading iCloud file \(relativePath)")
+            progress(.transfer(phase: .downloading, completedBytes: 0, totalBytes: total, fraction: 0))
             try FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
-            try await waitForDownload(fileURL)
+            try await waitForDownload(fileURL, totalBytes: total, cancelFlag: cancelFlag, progress: progress)
+        } else {
+            let size = values?.fileAllocatedSize.map(Int64.init) ?? values?.fileSize.map(Int64.init) ?? total
+            progress(.transfer(phase: .opening, completedBytes: size, totalBytes: size ?? total, fraction: 1))
         }
+        try cancelFlag.throwIfCancelled()
         return fileURL
     }
 
@@ -396,8 +435,12 @@ enum VideoCompressionService {
         originalByteCount: Int64,
         settings: CompressionSettings,
         outputURL: URL,
-        progress: @escaping @Sendable (Double) -> Void
+        cancelFlag: CompressionCancelFlag,
+        progress: @escaping @Sendable (CompressionProgress) -> Void
     ) throws -> CompressionResult {
+        let stepCount = 5
+        try cancelFlag.throwIfCancelled()
+        progress(.encoding(step: 1, of: stepCount, name: "Reading video tracks", fraction: 0))
         let semaphore = DispatchSemaphore(value: 0)
         var loadedTracks: [AVAssetTrack] = []
         var loadError: Error?
@@ -419,6 +462,8 @@ enum VideoCompressionService {
             audioSemaphore.signal()
         }
         audioSemaphore.wait()
+        try cancelFlag.throwIfCancelled()
+        progress(.encoding(step: 2, of: stepCount, name: "Preparing the encoder", fraction: 0))
 
         let naturalSize = videoTrack.naturalSize
         let transform = videoTrack.preferredTransform
@@ -548,6 +593,9 @@ enum VideoCompressionService {
             }
         }
 
+        try cancelFlag.throwIfCancelled()
+        progress(.encoding(step: 3, of: stepCount, name: "Encoding video", fraction: 0))
+
         guard reader.startReading() else {
             throw reader.error ?? VideoCompressionError.writerFailed("Could not start reading the video.")
         }
@@ -572,12 +620,18 @@ enum VideoCompressionService {
                     finishInput(writerVideo, group: group, done: videoDone)
                     return
                 }
+                if cancelFlag.isCancelled {
+                    failure.store(VideoCompressionError.cancelled)
+                    finishInput(writerVideo, group: group, done: videoDone)
+                    return
+                }
                 guard let sample = readerVideo.copyNextSampleBuffer() else {
                     finishInput(writerVideo, group: group, done: videoDone)
                     return
                 }
                 let time = CMSampleBufferGetPresentationTimeStamp(sample)
-                progress(min(max(CMTimeGetSeconds(time) / duration, 0), 0.99))
+                let fraction = min(max(CMTimeGetSeconds(time) / duration, 0), 0.99)
+                progress(.encoding(step: 3, of: stepCount, name: "Encoding video", fraction: fraction))
                 if !writerVideo.append(sample) {
                     failure.store(writer.error)
                     finishInput(writerVideo, group: group, done: videoDone)
@@ -588,8 +642,14 @@ enum VideoCompressionService {
 
         if let readerAudio, let writerAudio {
             group.enter()
+            progress(.encoding(step: 4, of: stepCount, name: "Encoding audio", fraction: 0.5))
             writerAudio.requestMediaDataWhenReady(on: audioQueue) {
                 while writerAudio.isReadyForMoreMediaData {
+                    if cancelFlag.isCancelled {
+                        failure.store(VideoCompressionError.cancelled)
+                        finishInput(writerAudio, group: group, done: audioDone)
+                        return
+                    }
                     guard let sample = readerAudio.copyNextSampleBuffer() else {
                         finishInput(writerAudio, group: group, done: audioDone)
                         return
@@ -604,6 +664,8 @@ enum VideoCompressionService {
         }
 
         group.wait()
+        try cancelFlag.throwIfCancelled()
+        progress(.encoding(step: 5, of: stepCount, name: "Finishing the compressed file", fraction: 0.99))
 
         let finish = DispatchSemaphore(value: 0)
         writer.finishWriting {
@@ -619,7 +681,7 @@ enum VideoCompressionService {
         }
 
         let compressedSize = (try? outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
-        progress(1)
+        progress(.encoding(step: 5, of: stepCount, name: "Finishing the compressed file", fraction: 1))
         AppLog.nonisolatedInfo(
             "compress finished original=\(originalByteCount) compressed=\(compressedSize) codec=\(codec.name)"
         )
@@ -642,11 +704,33 @@ enum VideoCompressionService {
         )
     }
 
-    private static func waitForDownload(_ fileURL: URL) async throws {
+    private static func waitForDownload(
+        _ fileURL: URL,
+        totalBytes: Int64?,
+        cancelFlag: CompressionCancelFlag,
+        progress: @escaping @Sendable (CompressionProgress) -> Void
+    ) async throws {
         for _ in 0..<600 {
             try Task.checkCancellation()
-            let values = try fileURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey])
+            try cancelFlag.throwIfCancelled()
+            let values = try fileURL.resourceValues(forKeys: [
+                .ubiquitousItemDownloadingStatusKey,
+                .ubiquitousItemIsDownloadingKey,
+                .fileSizeKey,
+                .fileAllocatedSizeKey,
+                .totalFileAllocatedSizeKey,
+            ])
+            let downloaded = Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? values.fileSize ?? 0)
+            let total = totalBytes ?? (values.fileSize.map(Int64.init))
+            let fraction: Double
+            if let total, total > 0 {
+                fraction = min(max(Double(downloaded) / Double(total), 0), 0.99)
+            } else {
+                fraction = downloaded > 0 ? 0.5 : 0
+            }
+            progress(.transfer(phase: .downloading, completedBytes: downloaded, totalBytes: total, fraction: fraction))
             if values.ubiquitousItemDownloadingStatus == .current || values.ubiquitousItemDownloadingStatus == .downloaded {
+                progress(.transfer(phase: .downloading, completedBytes: total ?? downloaded, totalBytes: total ?? downloaded, fraction: 1))
                 return
             }
             try await Task.sleep(for: .milliseconds(500))

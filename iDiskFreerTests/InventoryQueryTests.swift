@@ -87,7 +87,8 @@ struct InventoryQueryTests {
         kind: InventoryKind = .photo,
         bytes: Int64?,
         createdAt: Date? = nil,
-        path: String? = nil
+        path: String? = nil,
+        cloudAvailability: CloudAvailability = .unknown
     ) -> InventoryItem {
         InventoryItem(
             id: name,
@@ -101,7 +102,7 @@ struct InventoryQueryTests {
             pixelWidth: nil,
             pixelHeight: nil,
             isFavorite: false,
-            cloudAvailability: .unknown,
+            cloudAvailability: cloudAvailability,
             relativePath: path,
             photoLocalIdentifier: nil,
             fileURLString: nil
@@ -155,6 +156,51 @@ struct InventoryQueryTests {
             duration: 60
         )
         #expect(none == 0)
+    }
+
+    @Test func downloadProgressShowsMegabytesAndPercent() {
+        let progress = CompressionProgress.transfer(
+            phase: .downloading,
+            completedBytes: 48_200_000,
+            totalBytes: 120_000_000,
+            fraction: 0.401666
+        )
+        #expect(progress.message == "Downloading 48.2 MB of 120.0 MB (40%)")
+    }
+
+    @Test func encodingProgressShowsStepAndPercent() {
+        let progress = CompressionProgress.encoding(
+            step: 3,
+            of: 5,
+            name: "Encoding video",
+            fraction: 0.42
+        )
+        #expect(progress.message == "Step 3 of 5: Encoding video — 42%")
+    }
+
+    @Test func freeSpaceCheckBlocksWhenDownloadAndCopyDoNotFit() {
+        let cloud = sample(
+            name: "cloud.mov",
+            kind: .videoFile,
+            bytes: 500_000_000,
+            path: "cloud.mov",
+            cloudAvailability: .cloudOnly
+        )
+        let needed = CompressionSpaceCheck.requiredBytes(for: cloud)
+        #expect(needed == 500_000_000 + 500_000_000 + 200_000_000)
+        #expect(CompressionSpaceCheck.blockMessage(for: cloud, availableBytes: 800_000_000) != nil)
+        #expect(CompressionSpaceCheck.blockMessage(for: cloud, availableBytes: needed) == nil)
+
+        let local = sample(
+            name: "local.mov",
+            kind: .videoFile,
+            bytes: 500_000_000,
+            path: "local.mov",
+            cloudAvailability: .local
+        )
+        #expect(CompressionSpaceCheck.requiredBytes(for: local) == 500_000_000 + 200_000_000)
+        #expect(CompressionSpaceCheck.blockMessage(for: local, availableBytes: 700_000_000) == nil)
+        #expect(CompressionSpaceCheck.blockMessage(for: local, availableBytes: 600_000_000) != nil)
     }
 
     @Test func fileURLPreservesQuotesColonsAccentsAndTrailingSpaces() {

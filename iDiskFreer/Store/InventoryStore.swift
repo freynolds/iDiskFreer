@@ -36,11 +36,19 @@ final class InventoryStore {
 
     var isSavingCompression = false
     var compressionError: String?
+    var isCompressing = false
+    var compressionProgress = CompressionProgress.checkingSpace()
+    var compressionItemName = ""
+    var compressionQueueCount = 0
+    var compressionBackgroundNote: String?
+    var stayOnCompressionScreen = false
 
     let log = AppLog.shared
 
     private var photosScanTask: Task<Void, Never>?
     private var filesScanTask: Task<Void, Never>?
+    private var compressionBusy = false
+    private var compressionWaiters: [CheckedContinuation<Void, Never>] = []
     private let bookmarkDefaultsKey = "iDiskFreer.driveFolderBookmark"
     private let folderNameDefaultsKey = "iDiskFreer.driveFolderName"
 
@@ -60,6 +68,7 @@ final class InventoryStore {
         selectedFolderName = UserDefaults.standard.string(forKey: folderNameDefaultsKey)
         AppCacheService.prepare()
         cacheSnapshot = AppCacheService.snapshot()
+        CompressionBackgroundService.shared.registerAtLaunch()
         log.info("InventoryStore started folder=\(selectedFolderName ?? "none") cache=\(cacheSnapshot.byteCount)")
     }
 
@@ -271,7 +280,7 @@ final class InventoryStore {
     func compress(
         item: InventoryItem,
         settings: CompressionSettings,
-        progress: @escaping @Sendable (Double) -> Void
+        progress: @escaping @Sendable (CompressionProgress) -> Void
     ) async throws -> CompressionResult {
         guard item.isCompressibleVideo else {
             throw VideoCompressionError.notAVideo
@@ -279,12 +288,91 @@ final class InventoryStore {
         compressionError = nil
         log.info("compress requested name=\(item.name) quality=\(settings.quality.rawValue) size=\(settings.resolution.rawValue) audio=\(settings.audio.rawValue)")
 
+        if compressionBusy {
+            compressionQueueCount += 1
+            let queued = CompressionProgress.queued("Waiting in the compression queue (\(compressionQueueCount) ahead)…")
+            publish(queued, progress: progress)
+            await withCheckedContinuation { continuation in
+                compressionWaiters.append(continuation)
+            }
+            compressionQueueCount = max(compressionQueueCount - 1, 0)
+        }
+
+        compressionBusy = true
+        isCompressing = true
+        compressionItemName = item.name
+        defer {
+            UIApplication.shared.isIdleTimerDisabled = false
+            stayOnCompressionScreen = false
+            isCompressing = false
+            compressionBusy = false
+            if !compressionWaiters.isEmpty {
+                compressionWaiters.removeFirst().resume()
+            }
+        }
+
+        let report: @Sendable (CompressionProgress) -> Void = { [weak self] value in
+            progress(value)
+            Task { @MainActor in
+                self?.publish(value, progress: { _ in })
+            }
+        }
+
+        publish(.checkingSpace(), progress: progress)
+        deviceStorage = DeviceStorageService.currentSnapshot()
+        if let message = CompressionSpaceCheck.blockMessage(for: item, availableBytes: deviceStorage?.availableBytes) {
+            log.info("compress blocked for free space name=\(item.name) available=\(deviceStorage?.availableBytes ?? -1) needed=\(CompressionSpaceCheck.requiredBytes(for: item))")
+            throw VideoCompressionError.insufficientSpace(message)
+        }
+
+        stayOnCompressionScreen = true
+        UIApplication.shared.isIdleTimerDisabled = true
+
+        let cancelFlag = CompressionBackgroundService.shared.beginJob()
+        CompressionLiveActivityService.start(videoName: item.name, progress: .checkingSpace())
+        let background = await CompressionBackgroundService.shared.submitContinuedProcessing(
+            title: "Compressing video",
+            subtitle: "Starting…"
+        )
+        switch background {
+        case .continuedProcessing:
+            compressionBackgroundNote = "If you leave the app, iOS may keep this compression running and show progress in a Live Activity. The system can still stop it."
+        case .foregroundOnly(let message):
+            compressionBackgroundNote = message
+        }
+
+        do {
+            let result = try await performCompression(
+                item: item,
+                settings: settings,
+                cancelFlag: cancelFlag,
+                progress: report
+            )
+            CompressionBackgroundService.shared.finish(success: true)
+            CompressionLiveActivityService.end(detail: "Compression finished")
+            return result
+        } catch {
+            CompressionBackgroundService.shared.finish(success: false)
+            CompressionLiveActivityService.end(detail: error.localizedDescription)
+            throw error
+        }
+    }
+
+    private func performCompression(
+        item: InventoryItem,
+        settings: CompressionSettings,
+        cancelFlag: CompressionCancelFlag,
+        progress: @escaping @Sendable (CompressionProgress) -> Void
+    ) async throws -> CompressionResult {
         let asset: AVAsset
         var accessedFolder: URL?
         if let identifier = item.photoLocalIdentifier {
-            asset = try await VideoCompressionService.loadPhotoAsset(localIdentifier: identifier) { value in
-                progress(value * 0.15)
-            }
+            asset = try await VideoCompressionService.loadPhotoAsset(
+                localIdentifier: identifier,
+                expectedBytes: item.byteCount,
+                cancelFlag: cancelFlag,
+                progress: progress
+            )
         } else if let relativePath = item.relativePath {
             let folderURL = try resolvedFolderURL()
             if folderURL.startAccessingSecurityScopedResource() {
@@ -292,7 +380,10 @@ final class InventoryStore {
             }
             let fileURL = try await VideoCompressionService.prepareFileForCompression(
                 folderURL: folderURL,
-                relativePath: relativePath
+                relativePath: relativePath,
+                expectedBytes: item.byteCount,
+                cancelFlag: cancelFlag,
+                progress: progress
             )
             asset = AVURLAsset(url: fileURL)
         } else {
@@ -310,10 +401,17 @@ final class InventoryStore {
             asset: asset,
             originalByteCount: originalSize,
             settings: settings,
-            outputURL: outputURL
-        ) { value in
-            progress(0.15 + value * 0.85)
-        }
+            outputURL: outputURL,
+            cancelFlag: cancelFlag,
+            progress: progress
+        )
+    }
+
+    private func publish(_ progress: CompressionProgress, progress callback: @escaping @Sendable (CompressionProgress) -> Void) {
+        compressionProgress = progress
+        CompressionBackgroundService.shared.report(progress)
+        CompressionLiveActivityService.update(progress)
+        callback(progress)
     }
 
     func saveCompressedCopy(of item: InventoryItem, result: CompressionResult) async {

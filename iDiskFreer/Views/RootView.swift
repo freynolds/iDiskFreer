@@ -15,6 +15,13 @@ struct RootView: View {
                 FilesInventoryView()
             }
         }
+        .fullScreenCover(isPresented: Binding(
+            get: { store.stayOnCompressionScreen },
+            set: { _ in }
+        )) {
+            CompressionStayOnScreenView()
+                .environment(store)
+        }
         .task {
             store.refreshAccessAndStorage()
             if store.photosAccess.canReadLibrary, store.photoItems.isEmpty, !store.isScanningPhotos {

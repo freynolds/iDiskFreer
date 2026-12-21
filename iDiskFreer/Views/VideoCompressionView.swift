@@ -6,7 +6,7 @@ struct VideoCompressionView: View {
 
     @State private var settings = CompressionSettings()
     @State private var isCompressing = false
-    @State private var progress = 0.0
+    @State private var progress = CompressionProgress.checkingSpace()
     @State private var status = "The original is not downloaded until compression starts."
     @State private var result: CompressionResult?
     @State private var errorMessage: String?
@@ -65,8 +65,11 @@ struct VideoCompressionView: View {
             }
 
             if isCompressing {
-                ProgressView(value: progress)
-                Text(status)
+                ProgressView(value: progress.fraction)
+                Text(progress.message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Text("Stay on this screen so compression can finish. Leaving the app may pause the work unless iOS grants background processing.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
@@ -123,15 +126,13 @@ struct VideoCompressionView: View {
         isCompressing = true
         errorMessage = nil
         result = nil
-        progress = 0
-        status = "Preparing the original…"
+        progress = .checkingSpace()
+        status = progress.message
         do {
             let compressed = try await store.compress(item: item, settings: settings) { value in
                 Task { @MainActor in
                     progress = value
-                    status = value < 0.15
-                        ? "Downloading or opening the original…"
-                        : "Compressing… \(Int(value * 100))%"
+                    status = value.message
                 }
             }
             result = compressed
@@ -155,5 +156,38 @@ struct VideoCompressionView: View {
     private func replaceOriginal() async {
         guard let result else { return }
         await store.replaceOriginal(item, with: result)
+    }
+}
+
+struct CompressionStayOnScreenView: View {
+    @Environment(InventoryStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Compressing \(store.compressionItemName)")
+                .font(.title2.weight(.semibold))
+            ProgressView(value: store.compressionProgress.fraction)
+            Text(store.compressionProgress.message)
+                .font(.body)
+            Text("Stay on this screen so compression can finish.")
+                .font(.headline)
+            Text("Leaving iDiskFreer can pause the work. iOS may keep a user-started compression running in the background and show a Live Activity, but it can also stop the job. Closing the app from the app switcher cancels it.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if let note = store.compressionBackgroundNote {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if store.compressionQueueCount > 0 {
+                Text("\(store.compressionQueueCount) more compression\(store.compressionQueueCount == 1 ? "" : "s") waiting in the queue.")
+                    .font(.footnote)
+            }
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(.systemBackground))
+        .interactiveDismissDisabled(true)
     }
 }
