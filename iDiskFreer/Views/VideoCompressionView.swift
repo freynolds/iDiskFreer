@@ -80,6 +80,7 @@ struct VideoCompressionView: View {
                     .foregroundStyle(.secondary)
             } else {
                 Button("Compress") {
+                    store.stopPreviewPlayback()
                     Task { await compress() }
                 }
                 .buttonStyle(.borderedProminent)
@@ -171,6 +172,7 @@ struct VideoCompressionView: View {
     }
 
     private func compress() async {
+        store.stopPreviewPlayback()
         isCompressing = true
         errorMessage = nil
         result = nil

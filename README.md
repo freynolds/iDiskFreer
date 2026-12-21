@@ -11,7 +11,7 @@ iDiskFreer is a native iPhone and iPad app that helps you see where storage is g
 - Summarizes known size by type and lists the largest items.
 - Opens a low-quality preview of a photo or video without asking Photos for the original file.
 - Selects one or more items and deletes them after confirmation.
-- Compresses Photos videos and videos in the chosen Files folder. The user picks quality, output size, and audio handling, then can save a smaller copy or confirm replacing the original.
+- Compresses Photos videos and videos in the chosen Files folder. The user picks quality, output size, and audio handling, then can save a smaller copy or confirm replacing the original. Selecting Compress pauses and stops any preview playback the app owns before compression starts.
 - Before compression downloads a video, the app checks free space for the original and the compressed copy. If space is too tight, it asks the user to remove items and does not start the download.
 - While compressing, the screen stays up and shows download or open progress in megabytes and percent, then encoding steps with a percent. A queue runs one compression at a time. iOS may continue a user-started compression in the background and show one system progress card, but it can still stop the job.
 - Shows the app cache size and can clear temporary preview files.

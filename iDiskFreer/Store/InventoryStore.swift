@@ -42,8 +42,10 @@ final class InventoryStore {
     var compressionQueueCount = 0
     var compressionBackgroundNote: String?
     var stayOnCompressionScreen = false
+    var previewPlaybackStopID = 0
 
     let log = AppLog.shared
+    private var previewPlayers: [ObjectIdentifier: AVPlayer] = [:]
 
     private var photosScanTask: Task<Void, Never>?
     private var filesScanTask: Task<Void, Never>?
@@ -70,6 +72,23 @@ final class InventoryStore {
         cacheSnapshot = AppCacheService.snapshot()
         CompressionBackgroundService.shared.registerAtLaunch()
         log.info("InventoryStore started folder=\(selectedFolderName ?? "none") cache=\(cacheSnapshot.byteCount)")
+    }
+
+    func registerPreviewPlayer(_ player: AVPlayer) {
+        previewPlayers[ObjectIdentifier(player)] = player
+    }
+
+    func unregisterPreviewPlayer(_ player: AVPlayer) {
+        previewPlayers.removeValue(forKey: ObjectIdentifier(player))
+    }
+
+    func stopPreviewPlayback() {
+        for player in previewPlayers.values {
+            player.pause()
+            player.rate = 0
+        }
+        previewPlaybackStopID += 1
+        log.info("stopped preview playback players=\(previewPlayers.count)")
     }
 
     func refreshAccessAndStorage() {
@@ -285,6 +304,7 @@ final class InventoryStore {
         guard item.isCompressibleVideo else {
             throw VideoCompressionError.notAVideo
         }
+        stopPreviewPlayback()
         compressionError = nil
         log.info("compress requested name=\(item.name) quality=\(settings.quality.rawValue) size=\(settings.resolution.rawValue) audio=\(settings.audio.rawValue)")
 

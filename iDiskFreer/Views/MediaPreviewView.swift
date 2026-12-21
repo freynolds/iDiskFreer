@@ -41,8 +41,14 @@ struct MediaPreviewView: View {
             }
             await loadPreview()
         }
+        .onChange(of: store.previewPlaybackStopID) {
+            stopOwnedPlayback()
+        }
         .onDisappear {
-            player?.pause()
+            stopOwnedPlayback()
+            if let player {
+                store.unregisterPreviewPlayer(player)
+            }
             if let accessedFolderURL {
                 accessedFolderURL.stopAccessingSecurityScopedResource()
             }
@@ -83,10 +89,27 @@ struct MediaPreviewView: View {
         }
     }
 
+    private func stopOwnedPlayback() {
+        player?.pause()
+        player?.rate = 0
+        isPlayingPreview = false
+    }
+
+    private func setPlayer(_ newPlayer: AVPlayer?) {
+        if let player {
+            player.pause()
+            store.unregisterPreviewPlayer(player)
+        }
+        player = newPlayer
+        if let newPlayer {
+            store.registerPreviewPlayer(newPlayer)
+        }
+    }
+
     private func loadPreview() async {
         failed = false
         image = nil
-        player = nil
+        setPlayer(nil)
 
         if let identifier = item.photoLocalIdentifier {
             await loadPhotoPreview(identifier: identifier)
@@ -111,7 +134,7 @@ struct MediaPreviewView: View {
             image = await requestPreviewImage(asset)
             cachePreviewImage()
             if let playerItem = await requestPreviewVideo(asset) {
-                player = AVPlayer(playerItem: playerItem)
+                setPlayer(AVPlayer(playerItem: playerItem))
                 status = image == nil
                     ? "Low-quality video preview is ready to play. The original was not downloaded."
                     : "Low-quality video preview. The original was not downloaded."
@@ -160,7 +183,7 @@ struct MediaPreviewView: View {
             }
 
             if item.kind == .videoFile, item.cloudAvailability != .cloudOnly {
-                player = AVPlayer(url: fileURL)
+                setPlayer(AVPlayer(url: fileURL))
                 status = image == nil
                     ? "Local video preview is ready to play. iCloud-only videos are not fully downloaded."
                     : "Local video preview. iCloud-only videos are not fully downloaded."
