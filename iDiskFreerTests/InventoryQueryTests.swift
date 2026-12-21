@@ -1,3 +1,5 @@
+import AVFoundation
+import CoreMedia
 import Foundation
 import Testing
 @testable import iDiskFreer
@@ -103,6 +105,32 @@ struct InventoryQueryTests {
             relativePath: path,
             photoLocalIdentifier: nil,
             fileURLString: nil
+        )
+    }
+
+    @Test func compressionKeepsSmallerOriginalAndCapsLongSide() {
+        let source = CGSize(width: 3840, height: 2160)
+        let capped = VideoCompressionService.outputSize(for: source, resolution: .p1080)
+        #expect(capped.width == 1920)
+        #expect(capped.height == 1080)
+
+        let small = VideoCompressionService.outputSize(for: CGSize(width: 1280, height: 720), resolution: .p1080)
+        #expect(small.width == 1280)
+        #expect(small.height == 720)
+    }
+
+    @Test func automaticAudioKeepsEfficientAACAndCompressesHighBitrate() {
+        #expect(
+            VideoCompressionService.shouldCompressAudio(formatID: kAudioFormatMPEG4AAC, estimatedBitrate: 128_000) == false
+        )
+        #expect(
+            VideoCompressionService.shouldCompressAudio(formatID: kAudioFormatMPEG4AAC, estimatedBitrate: 256_000) == true
+        )
+        #expect(
+            VideoCompressionService.shouldCompressAudio(formatID: kAudioFormatLinearPCM, estimatedBitrate: 1_411_000) == true
+        )
+        #expect(
+            VideoCompressionService.audioBitrate(for: .automatic, sourceFormat: kAudioFormatMPEG4AAC, sourceBitrate: 128_000) == nil
         )
     }
 

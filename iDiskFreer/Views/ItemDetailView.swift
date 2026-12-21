@@ -50,6 +50,10 @@ struct ItemDetailView: View {
                     }
                 }
 
+                if item.isCompressibleVideo {
+                    VideoCompressionView(item: item)
+                }
+
                 if let error = store.deleteError {
                     CopyableErrorView(title: "Delete failed", message: error)
                         .padding(.horizontal, 16)

@@ -11,6 +11,7 @@ iDiskFreer is a native iPhone and iPad app that helps you see where storage is g
 - Summarizes known size by type and lists the largest items.
 - Opens a low-quality preview of a photo or video without asking Photos for the original file.
 - Selects one or more items and deletes them after confirmation.
+- Compresses Photos videos and videos in the chosen Files folder. The user picks quality, output size, and audio handling, then can save a smaller copy or confirm replacing the original.
 - Shows the app cache size and can clear temporary preview files.
 
 Photos deletions go to Recently Deleted. iOS does not let a third-party app empty Recently Deleted, so the space is fully freed only after that album is emptied.
@@ -31,7 +32,11 @@ The app cannot:
 - See photos the user did not grant, including items outside a limited-library selection
 - Empty Recently Deleted
 
-PhotoKit asks for read/write library authorization because this version can delete items the user confirms.
+PhotoKit asks for read/write library authorization because this version can delete items the user confirms and can save or replace a compressed video.
+
+Compression does not download a full iCloud original until the user starts compression. The preferred codec is HEVC when this device can encode it. H.264 is the fallback. The iOS 27 SDK used by this app does not expose an AV1 video codec that `AVAssetWriter` can write, so the app does not offer AV1.
+
+Typical iPhone videos already store audio as AAC around 128 kbps, about 1 MB per minute. A minute of 4K HEVC is often around 170 to 190 MB, so audio is usually under 1% of the file. Re-encoding that audio saves little. Audio compression is still useful when the source audio is uncompressed or above about 160 kbps. Automatic keeps efficient AAC and re-encodes the rest to AAC 128 kbps. The user can also keep the original audio or choose AAC 64 kbps.
 
 ### iCloud Drive
 
@@ -52,9 +57,13 @@ On My iPhone folders can be chosen the same way. The Files tab is a folder inven
 
 If Files fails, the Files tab shows a copyable error and a debug log. Copy that log when reporting a problem.
 
-## Later feature
+## Compression choices
 
-Recompressing a large video and replacing the original is out of scope for this version. Example of the later work: a 4K 60 fps video of about 2 GB reduced to a good-quality 1080p file of about 500 MB, freeing space on the phone and in iCloud.
+- Quality: High, Balanced, or Small. These change the HEVC bitrate.
+- Size: Original, 1080p, 720p, or 480p. The long side is limited to that size, and a smaller original is not enlarged.
+- After compression, the app shows the original size and the compressed size.
+- Save smaller copy keeps the original.
+- Replace original asks for confirmation, then replaces the Photos item or the file. Replacing is what frees the original space. A Photos delete still goes through Recently Deleted when the fallback path has to remove the old item.
 
 ## Requirements
 
@@ -77,7 +86,8 @@ On first launch:
 2. Open the **Files** tab and choose a folder. Pick an iCloud Drive folder if you want that part of iCloud inventoried.
 3. Use the **Overview** tab to see size by type and the largest items.
 4. Open an item to preview it, or tap **Select** to delete several items at once.
-5. Use **Overview** to see the app cache and clear it. Previewing videos can add temporary files to that cache.
+5. Open a video to compress it. Choose quality and size, then save a smaller copy or confirm replacing the original.
+6. Use **Overview** to see the app cache and clear it. Previewing videos can add temporary files to that cache.
 
 The simulator often has a small sample photo library and may not be signed into iCloud. Use a device signed into iCloud to check a real Photos library and iCloud Drive folders.
 

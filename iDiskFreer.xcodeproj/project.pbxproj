@@ -28,6 +28,8 @@
 		B133F8220C5851C541210185 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 86DE2441428305704A2CDADF /* Assets.xcassets */; };
 		BE2BAB1D459795C768474EB1 /* InventoryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D501DA8A8AACC81FD8ECC545 /* InventoryRow.swift */; };
 		C5B3F8C1BC9C694A4E4E0A50 /* DeviceStorageService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8801D11A446DF7A6244C9D57 /* DeviceStorageService.swift */; };
+		D1C0A9E14B7F4A21A1002001 /* VideoCompressionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C0A9E14B7F4A21A1002002 /* VideoCompressionService.swift */; };
+		D1C0A9E14B7F4A21A1002003 /* VideoCompressionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C0A9E14B7F4A21A1002004 /* VideoCompressionView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -65,6 +67,8 @@
 		D501DA8A8AACC81FD8ECC545 /* InventoryRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryRow.swift; sourceTree = "<group>"; };
 		F07A7CA5AAEBD9AA005634F3 /* InventoryQueryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryQueryTests.swift; sourceTree = "<group>"; };
 		F173774E1095F24D1E91CBCF /* MediaPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreviewView.swift; sourceTree = "<group>"; };
+		D1C0A9E14B7F4A21A1002002 /* VideoCompressionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoCompressionService.swift; sourceTree = "<group>"; };
+		D1C0A9E14B7F4A21A1002004 /* VideoCompressionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoCompressionView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -81,6 +85,7 @@
 				BEFFF484CF234088A0A461D1 /* PhotosInventoryView.swift */,
 				2DF5E5A6FB67C23516ABADCA /* PhotoThumbnailView.swift */,
 				2E1950EF58A22A8EF4480BDF /* RootView.swift */,
+				D1C0A9E14B7F4A21A1002004 /* VideoCompressionView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -107,6 +112,7 @@
 				8801D11A446DF7A6244C9D57 /* DeviceStorageService.swift */,
 				1223CD39236A451FDFA6AD30 /* DriveInventoryService.swift */,
 				05CD3EA57DEE7D36D06E7538 /* PhotosInventoryService.swift */,
+				D1C0A9E14B7F4A21A1002002 /* VideoCompressionService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -255,6 +261,8 @@
 				52BAAE4DA87F264527077E9A /* PhotoThumbnailView.swift in Sources */,
 				9A5E26CBE89B2C672280CD62 /* PhotosInventoryService.swift in Sources */,
 				6DBEF46DECB620555D6E8D6D /* PhotosInventoryView.swift in Sources */,
+				D1C0A9E14B7F4A21A1002001 /* VideoCompressionService.swift in Sources */,
+				D1C0A9E14B7F4A21A1002003 /* VideoCompressionView.swift in Sources */,
 				05306C55A971447030DA171E /* RootView.swift in Sources */,
 				7FEE4233C7F4DA69E15020A7 /* iDiskFreerApp.swift in Sources */,
 			);

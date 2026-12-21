@@ -1,0 +1,148 @@
+import SwiftUI
+
+struct VideoCompressionView: View {
+    let item: InventoryItem
+    @Environment(InventoryStore.self) private var store
+
+    @State private var settings = CompressionSettings()
+    @State private var isCompressing = false
+    @State private var progress = 0.0
+    @State private var status = "The original is not downloaded until compression starts."
+    @State private var result: CompressionResult?
+    @State private var errorMessage: String?
+    @State private var confirmReplace = false
+    @State private var codecName = VideoCompressionService.preferredCodec().name
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Compress video")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+
+            Picker("Quality", selection: $settings.quality) {
+                ForEach(CompressionQuality.allCases) { quality in
+                    Text(quality.title).tag(quality)
+                }
+            }
+            Picker("Size", selection: $settings.resolution) {
+                ForEach(CompressionResolution.allCases) { resolution in
+                    Text(resolution.title).tag(resolution)
+                }
+            }
+            Picker("Audio", selection: $settings.audio) {
+                ForEach(CompressionAudioMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+
+            LabeledContent("Codec", value: codecName)
+            LabeledContent("Original size", value: item.formattedSize)
+            if let result {
+                LabeledContent("Compressed size", value: ByteFormatting.string(for: result.compressedByteCount))
+                LabeledContent("Output", value: "\(result.outputWidth) × \(result.outputHeight)")
+                Text(result.audioSummary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(audioNote)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            if isCompressing {
+                ProgressView(value: progress)
+                Text(status)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Button("Compress") {
+                    Task { await compress() }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+
+            if result != nil {
+                Button("Save smaller copy") {
+                    Task { await saveCopy() }
+                }
+                .disabled(store.isSavingCompression)
+                Button("Replace original", role: .destructive) {
+                    confirmReplace = true
+                }
+                .disabled(store.isSavingCompression)
+            }
+
+            if let errorMessage {
+                CopyableErrorView(title: "Compression failed", message: errorMessage)
+            }
+            if let error = store.compressionError {
+                CopyableErrorView(title: "Save failed", message: error)
+            }
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground))
+        .confirmationDialog(
+            "Replace the original with the compressed video?",
+            isPresented: $confirmReplace,
+            titleVisibility: .visible
+        ) {
+            Button("Replace original", role: .destructive) {
+                Task { await replaceOriginal() }
+            }
+        } message: {
+            Text(replaceMessage)
+        }
+        .onAppear {
+            codecName = VideoCompressionService.preferredCodec().name
+        }
+    }
+
+    private var audioNote: String {
+        "A typical iPhone video already stores audio as AAC near 128 kbps, about 1 MB per minute. That is usually under 1% of a 4K video, so re-encoding audio saves little unless the source audio is uncompressed or higher bitrate. Automatic keeps efficient AAC and compresses the rest."
+    }
+
+    private var replaceMessage: String {
+        if item.source == .photos {
+            return "The compressed video replaces this Photos item. The original is not kept. Photos may still hold earlier versions until the library updates."
+        }
+        return "The compressed video replaces the file in the chosen folder. The original file is removed."
+    }
+
+    private func compress() async {
+        isCompressing = true
+        errorMessage = nil
+        result = nil
+        progress = 0
+        status = "Preparing the original…"
+        do {
+            let compressed = try await store.compress(item: item, settings: settings) { value in
+                Task { @MainActor in
+                    progress = value
+                    status = value < 0.15
+                        ? "Downloading or opening the original…"
+                        : "Compressing… \(Int(value * 100))%"
+                }
+            }
+            result = compressed
+            status = "Compression finished."
+            store.refreshCacheSize()
+        } catch {
+            errorMessage = ErrorText.detailed(error, context: "Compression failed")
+            store.log.error(error, context: "Compression failed")
+        }
+        isCompressing = false
+    }
+
+    private func saveCopy() async {
+        guard let result else { return }
+        await store.saveCompressedCopy(of: item, result: result)
+        if store.compressionError == nil {
+            status = "Saved a smaller copy. The original was kept."
+        }
+    }
+
+    private func replaceOriginal() async {
+        guard let result else { return }
+        await store.replaceOriginal(item, with: result)
+    }
+}

@@ -99,7 +99,7 @@ struct OverviewView: View {
                 }
 
                 Section("This version") {
-                    Text("You can preview items and delete the ones you select. Recompressing a large video and replacing the original is a later feature.")
+                    Text("You can preview items, compress videos, and delete the ones you select. Replacing an original with a compressed copy is how that space is freed.")
                         .foregroundStyle(.secondary)
                 }
             }

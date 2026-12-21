@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import Photos
@@ -32,6 +33,9 @@ final class InventoryStore {
     var cacheSnapshot = AppCacheService.snapshot()
     var cacheError: String?
     var isClearingCache = false
+
+    var isSavingCompression = false
+    var compressionError: String?
 
     let log = AppLog.shared
 
@@ -262,5 +266,115 @@ final class InventoryStore {
         }
 
         isDeleting = false
+    }
+
+    func compress(
+        item: InventoryItem,
+        settings: CompressionSettings,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> CompressionResult {
+        guard item.isCompressibleVideo else {
+            throw VideoCompressionError.notAVideo
+        }
+        compressionError = nil
+        log.info("compress requested name=\(item.name) quality=\(settings.quality.rawValue) size=\(settings.resolution.rawValue) audio=\(settings.audio.rawValue)")
+
+        let asset: AVAsset
+        var accessedFolder: URL?
+        if let identifier = item.photoLocalIdentifier {
+            asset = try await VideoCompressionService.loadPhotoAsset(localIdentifier: identifier) { value in
+                progress(value * 0.15)
+            }
+        } else if let relativePath = item.relativePath {
+            let folderURL = try resolvedFolderURL()
+            if folderURL.startAccessingSecurityScopedResource() {
+                accessedFolder = folderURL
+            }
+            let fileURL = try await VideoCompressionService.prepareFileForCompression(
+                folderURL: folderURL,
+                relativePath: relativePath
+            )
+            asset = AVURLAsset(url: fileURL)
+        } else {
+            throw VideoCompressionError.sourceUnavailable
+        }
+        defer {
+            accessedFolder?.stopAccessingSecurityScopedResource()
+        }
+
+        AppCacheService.prepare()
+        let outputURL = AppCacheService.cacheDirectory
+            .appendingPathComponent("compress-\(UUID().uuidString).mov")
+        let originalSize = item.byteCount ?? 0
+        return try await VideoCompressionService.compress(
+            asset: asset,
+            originalByteCount: originalSize,
+            settings: settings,
+            outputURL: outputURL
+        ) { value in
+            progress(0.15 + value * 0.85)
+        }
+    }
+
+    func saveCompressedCopy(of item: InventoryItem, result: CompressionResult) async {
+        isSavingCompression = true
+        compressionError = nil
+        do {
+            if item.source == .photos {
+                try await VideoCompressionService.savePhotoCopy(from: result.outputURL)
+                await scanPhotos()
+            } else if item.relativePath != nil {
+                let folderURL = try resolvedFolderURL()
+                let accessed = folderURL.startAccessingSecurityScopedResource()
+                defer {
+                    if accessed { folderURL.stopAccessingSecurityScopedResource() }
+                }
+                _ = try VideoCompressionService.saveFileCopy(
+                    folderURL: folderURL,
+                    relativePath: item.relativePath ?? "",
+                    compressedURL: result.outputURL
+                )
+                await scanSelectedFolder()
+            }
+            log.info("saved compressed copy original=\(result.originalByteCount) compressed=\(result.compressedByteCount)")
+            refreshCacheSize()
+        } catch {
+            compressionError = ErrorText.detailed(error, context: "Could not save the compressed copy")
+            log.error(error, context: "saveCompressedCopy failed")
+        }
+        isSavingCompression = false
+    }
+
+    func replaceOriginal(_ item: InventoryItem, with result: CompressionResult) async {
+        isSavingCompression = true
+        compressionError = nil
+        do {
+            if let identifier = item.photoLocalIdentifier {
+                try await VideoCompressionService.replacePhoto(
+                    localIdentifier: identifier,
+                    compressedURL: result.outputURL
+                )
+                await scanPhotos()
+            } else if let relativePath = item.relativePath {
+                let folderURL = try resolvedFolderURL()
+                let accessed = folderURL.startAccessingSecurityScopedResource()
+                defer {
+                    if accessed { folderURL.stopAccessingSecurityScopedResource() }
+                }
+                try VideoCompressionService.replaceFile(
+                    folderURL: folderURL,
+                    relativePath: relativePath,
+                    compressedURL: result.outputURL
+                )
+                await scanSelectedFolder()
+            }
+            log.info("replaced original with compressed video compressed=\(result.compressedByteCount)")
+            deviceStorage = DeviceStorageService.currentSnapshot()
+            refreshCacheSize()
+        } catch {
+            compressionError = ErrorText.detailed(error, context: "Could not replace the original")
+            log.error(error, context: "replaceOriginal failed")
+        }
+        isSavingCompression = false
     }
 }

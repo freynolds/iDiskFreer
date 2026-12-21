@@ -112,6 +112,10 @@ struct InventoryItem: Identifiable, Hashable, Sendable {
         ByteFormatting.string(for: byteCount)
     }
 
+    var isCompressibleVideo: Bool {
+        kind == .video || kind == .videoFile || kind == .screenRecording
+    }
+
     var dimensionsLabel: String? {
         guard let pixelWidth, let pixelHeight, pixelWidth > 0, pixelHeight > 0 else {
             return nil
