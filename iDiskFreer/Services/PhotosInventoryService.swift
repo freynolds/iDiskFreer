@@ -58,6 +58,9 @@ enum PhotosInventoryService {
             if index == total - 1 || index.isMultiple(of: 25) {
                 progress(PhotosScanProgress(completed: index + 1, total: total))
             }
+            if index.isMultiple(of: 40) {
+                await Task.yield()
+            }
         }
 
         if total == 0 {
@@ -86,6 +89,31 @@ enum PhotosInventoryService {
             return resources.compactMap(\.filename).first
         }
         return resources.map(\.originalFilename).first { !$0.isEmpty }
+    }
+
+    static func item(localIdentifier: String, byteCount: Int64) -> InventoryItem {
+        let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
+        if let asset = fetch.firstObject {
+            return item(from: asset).replacing(byteCount: byteCount)
+        }
+        return InventoryItem(
+            id: "photo:\(localIdentifier)",
+            source: .photos,
+            name: "Compressed.mov",
+            kind: .video,
+            byteCount: byteCount,
+            createdAt: nil,
+            modifiedAt: nil,
+            duration: nil,
+            pixelWidth: nil,
+            pixelHeight: nil,
+            isFavorite: false,
+            cloudAvailability: .unknown,
+            relativePath: nil,
+            photoLocalIdentifier: localIdentifier,
+            fileURLString: nil,
+            recordingDevice: nil
+        )
     }
 
     private static func item(from asset: PHAsset) -> InventoryItem {

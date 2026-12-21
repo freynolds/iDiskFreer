@@ -128,6 +128,60 @@ struct InventoryItem: Identifiable, Hashable, Sendable {
         let trimmed = recordingDevice?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? InventorySummaries.unknownRecordingDevice : trimmed
     }
+
+    func replacing(byteCount: Int64) -> InventoryItem {
+        InventoryItem(
+            id: id,
+            source: source,
+            name: name,
+            kind: kind,
+            byteCount: byteCount,
+            createdAt: createdAt,
+            modifiedAt: modifiedAt,
+            duration: duration,
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight,
+            isFavorite: isFavorite,
+            cloudAvailability: cloudAvailability,
+            relativePath: relativePath,
+            photoLocalIdentifier: photoLocalIdentifier,
+            fileURLString: fileURLString,
+            recordingDevice: recordingDevice
+        )
+    }
+}
+
+enum InventoryEdits {
+    static func upsertPhoto(in items: [InventoryItem], item: InventoryItem) -> [InventoryItem] {
+        guard let identifier = item.photoLocalIdentifier else { return items }
+        var updated = items
+        if let index = updated.firstIndex(where: { $0.photoLocalIdentifier == identifier }) {
+            updated[index] = item
+        } else {
+            updated.insert(item, at: 0)
+        }
+        return updated
+    }
+
+    static func removePhotos(from items: [InventoryItem], localIdentifiers: [String]) -> [InventoryItem] {
+        let removed = Set(localIdentifiers)
+        guard !removed.isEmpty else { return items }
+        return items.filter { item in
+            guard let identifier = item.photoLocalIdentifier else { return true }
+            return !removed.contains(identifier)
+        }
+    }
+
+    static func upsertFile(in items: [InventoryItem], item: InventoryItem) -> [InventoryItem] {
+        guard let path = item.relativePath else { return items }
+        var updated = items
+        if let index = updated.firstIndex(where: { $0.relativePath == path }) {
+            updated[index] = item
+        } else {
+            updated.insert(item, at: 0)
+        }
+        return updated
+    }
 }
 
 enum ByteFormatting {

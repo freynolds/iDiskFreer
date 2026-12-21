@@ -411,11 +411,17 @@ enum VideoCompressionService {
         return fileURL
     }
 
+    struct PhotoLibraryUpdate: Sendable {
+        var addedLocalIdentifier: String?
+        var removedLocalIdentifiers: [String] = []
+        var updatedLocalIdentifier: String?
+    }
+
     static func savePhotoCopy(
         from url: URL,
         photoLocalIdentifier: String? = nil,
         progress: (@Sendable (CompressionSaveProgress) -> Void)? = nil
-    ) async throws {
+    ) async throws -> String? {
         progress?(.step("Saving the compressed copy to Photos…", fraction: 0.15))
         let capture = photoLocalIdentifier.flatMap(photoCaptureMetadata(for:))
         var placeholder: PHObjectPlaceholder?
@@ -427,17 +433,19 @@ enum VideoCompressionService {
             placeholder = request.placeholderForCreatedAsset
         }
         progress?(.step("Keeping the original date and location…", fraction: 0.75))
-        if let identifier = placeholder?.localIdentifier {
+        let identifier = placeholder?.localIdentifier
+        if let identifier {
             try await applyPhotoCaptureMetadata(localIdentifier: identifier, capture: capture)
         }
         progress?(.step("Saved the compressed copy.", fraction: 1))
+        return identifier
     }
 
     static func replacePhoto(
         localIdentifier: String,
         compressedURL: URL,
         progress: (@Sendable (CompressionSaveProgress) -> Void)? = nil
-    ) async throws {
+    ) async throws -> PhotoLibraryUpdate {
         progress?(.step("Preparing to replace the Photos video…", fraction: 0.05))
         let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
         guard let asset = fetch.firstObject else {
@@ -445,11 +453,14 @@ enum VideoCompressionService {
         }
         let capture = PhotoCaptureMetadata(creationDate: asset.creationDate, location: asset.location)
         guard asset.canPerform(.content) else {
-            try await savePhotoCopy(from: compressedURL, photoLocalIdentifier: localIdentifier, progress: progress)
+            let added = try await savePhotoCopy(from: compressedURL, photoLocalIdentifier: localIdentifier, progress: progress)
             progress?(.step("Removing the original Photos item…", fraction: 0.85))
             try await PhotosInventoryService.deleteAssets(localIdentifiers: [localIdentifier])
             progress?(.step("Replaced the original.", fraction: 1))
-            return
+            return PhotoLibraryUpdate(
+                addedLocalIdentifier: added,
+                removedLocalIdentifiers: [localIdentifier]
+            )
         }
 
         progress?(.step("Opening the Photos video for editing…", fraction: 0.15))
@@ -478,6 +489,7 @@ enum VideoCompressionService {
         progress?(.step("Keeping the original date and location…", fraction: 0.9))
         try await applyPhotoCaptureMetadata(localIdentifier: localIdentifier, capture: capture)
         progress?(.step("Replaced the original.", fraction: 1))
+        return PhotoLibraryUpdate(updatedLocalIdentifier: localIdentifier)
     }
 
     static func saveFileCopy(

@@ -134,7 +134,7 @@ final class InventoryStore {
         photosError = nil
         photosScanProgress = PhotosScanProgress(completed: 0, total: 0)
 
-        let task = Task { [weak self] in
+        let task = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             do {
                 let items = try await PhotosInventoryService.scan { progress in
@@ -142,16 +142,24 @@ final class InventoryStore {
                         self.photosScanProgress = progress
                     }
                 }
-                self.photoItems = items
-                self.lastPhotosScan = .now
-                self.log.info("Photos scan finished count=\(items.count)")
+                await MainActor.run {
+                    self.photoItems = items
+                    self.lastPhotosScan = .now
+                    self.isScanningPhotos = false
+                    self.log.info("Photos scan finished count=\(items.count)")
+                }
             } catch is CancellationError {
-                self.log.info("Photos scan cancelled")
+                await MainActor.run {
+                    self.isScanningPhotos = false
+                    self.log.info("Photos scan cancelled")
+                }
             } catch {
-                self.photosError = ErrorText.detailed(error, context: "Photos scan failed")
-                self.log.error(error, context: "Photos scan failed")
+                await MainActor.run {
+                    self.photosError = ErrorText.detailed(error, context: "Photos scan failed")
+                    self.isScanningPhotos = false
+                    self.log.error(error, context: "Photos scan failed")
+                }
             }
-            self.isScanningPhotos = false
         }
         photosScanTask = task
         await task.value
@@ -457,7 +465,7 @@ final class InventoryStore {
         }
         do {
             if item.source == .photos {
-                try await VideoCompressionService.savePhotoCopy(
+                let added = try await VideoCompressionService.savePhotoCopy(
                     from: result.outputURL,
                     photoLocalIdentifier: item.photoLocalIdentifier
                 ) { [weak self] progress in
@@ -465,8 +473,13 @@ final class InventoryStore {
                         self?.compressionSaveProgress = progress
                     }
                 }
-                compressionSaveProgress = .step("Refreshing the Photos inventory…", fraction: 0.9)
-                await scanPhotos()
+                if let added {
+                    let saved = PhotosInventoryService.item(
+                        localIdentifier: added,
+                        byteCount: result.compressedByteCount
+                    )
+                    photoItems = InventoryEdits.upsertPhoto(in: photoItems, item: saved)
+                }
             } else if item.relativePath != nil {
                 let folderURL = try resolvedFolderURL()
                 let accessed = folderURL.startAccessingSecurityScopedResource()
@@ -475,8 +488,8 @@ final class InventoryStore {
                 }
                 let relativePath = item.relativePath ?? ""
                 let outputURL = result.outputURL
-                try await Task.detached(priority: .userInitiated) { [weak self] in
-                    _ = try VideoCompressionService.saveFileCopy(
+                let savedPath = try await Task.detached(priority: .userInitiated) { [weak self] in
+                    try VideoCompressionService.saveFileCopy(
                         folderURL: folderURL,
                         relativePath: relativePath,
                         compressedURL: outputURL
@@ -486,8 +499,12 @@ final class InventoryStore {
                         }
                     }
                 }.value
-                compressionSaveProgress = .step("Refreshing the Files inventory…", fraction: 0.9)
-                await scanSelectedFolder()
+                let saved = fileInventoryItem(
+                    relativePath: savedPath,
+                    byteCount: result.compressedByteCount,
+                    basedOn: item
+                )
+                fileItems = InventoryEdits.upsertFile(in: fileItems, item: saved)
             }
             log.info("saved compressed copy original=\(result.originalByteCount) compressed=\(result.compressedByteCount)")
             refreshCacheSize()
@@ -512,17 +529,37 @@ final class InventoryStore {
             isSavingCompression = false
         }
         do {
-            if let identifier = item.photoLocalIdentifier {
-                try await VideoCompressionService.replacePhoto(
-                    localIdentifier: identifier,
+            if item.photoLocalIdentifier != nil {
+                let update = try await VideoCompressionService.replacePhoto(
+                    localIdentifier: item.photoLocalIdentifier ?? "",
                     compressedURL: result.outputURL
                 ) { [weak self] progress in
                     Task { @MainActor in
                         self?.compressionSaveProgress = progress
                     }
                 }
-                compressionSaveProgress = .step("Refreshing the Photos inventory…", fraction: 0.92)
-                await scanPhotos()
+                photoItems = InventoryEdits.removePhotos(
+                    from: photoItems,
+                    localIdentifiers: update.removedLocalIdentifiers
+                )
+                if let added = update.addedLocalIdentifier {
+                    photoItems = InventoryEdits.upsertPhoto(
+                        in: photoItems,
+                        item: PhotosInventoryService.item(
+                            localIdentifier: added,
+                            byteCount: result.compressedByteCount
+                        )
+                    )
+                }
+                if let updated = update.updatedLocalIdentifier {
+                    photoItems = InventoryEdits.upsertPhoto(
+                        in: photoItems,
+                        item: PhotosInventoryService.item(
+                            localIdentifier: updated,
+                            byteCount: result.compressedByteCount
+                        )
+                    )
+                }
             } else if let relativePath = item.relativePath {
                 let folderURL = try resolvedFolderURL()
                 let accessed = folderURL.startAccessingSecurityScopedResource()
@@ -541,8 +578,10 @@ final class InventoryStore {
                         }
                     }
                 }.value
-                compressionSaveProgress = .step("Refreshing the Files inventory…", fraction: 0.92)
-                await scanSelectedFolder()
+                fileItems = InventoryEdits.upsertFile(
+                    in: fileItems,
+                    item: item.replacing(byteCount: result.compressedByteCount)
+                )
             }
             log.info("replaced original with compressed video compressed=\(result.compressedByteCount)")
             deviceStorage = DeviceStorageService.currentSnapshot()
@@ -555,6 +594,32 @@ final class InventoryStore {
             log.error(error, context: "replaceOriginal failed")
             return false
         }
+    }
+
+    private func fileInventoryItem(
+        relativePath: String,
+        byteCount: Int64,
+        basedOn original: InventoryItem
+    ) -> InventoryItem {
+        let name = (relativePath as NSString).lastPathComponent
+        return InventoryItem(
+            id: "file:\(relativePath)",
+            source: .files,
+            name: name,
+            kind: .videoFile,
+            byteCount: byteCount,
+            createdAt: original.createdAt,
+            modifiedAt: original.modifiedAt,
+            duration: original.duration,
+            pixelWidth: original.pixelWidth,
+            pixelHeight: original.pixelHeight,
+            isFavorite: false,
+            cloudAvailability: .local,
+            relativePath: relativePath,
+            photoLocalIdentifier: nil,
+            fileURLString: original.fileURLString,
+            recordingDevice: RecordingDeviceService.fromFileName(name)
+        )
     }
 
     func discardCompressedResult(_ result: CompressionResult) {

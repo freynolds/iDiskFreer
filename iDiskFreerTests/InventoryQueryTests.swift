@@ -90,7 +90,8 @@ struct InventoryQueryTests {
         createdAt: Date? = nil,
         path: String? = nil,
         cloudAvailability: CloudAvailability = .unknown,
-        recordingDevice: String? = nil
+        recordingDevice: String? = nil,
+        photoLocalIdentifier: String? = nil
     ) -> InventoryItem {
         InventoryItem(
             id: name,
@@ -106,7 +107,7 @@ struct InventoryQueryTests {
             isFavorite: false,
             cloudAvailability: cloudAvailability,
             relativePath: path,
-            photoLocalIdentifier: nil,
+            photoLocalIdentifier: photoLocalIdentifier,
             fileURLString: nil,
             recordingDevice: recordingDevice
         )
@@ -320,6 +321,23 @@ struct InventoryQueryTests {
         ])
         #expect(top[0].knownByteCount == 50)
         #expect(top[0].itemCount == 2)
+    }
+
+    @Test func photoSaveUpdatesOneItemWithoutReplacingTheLibrary() {
+        let original = sample(name: "DJI_0001.MP4", kind: .video, bytes: 900, photoLocalIdentifier: "original")
+        let kept = sample(name: "IMG_0002.HEIC", bytes: 20, photoLocalIdentifier: "kept")
+        let saved = sample(name: "Compressed.mov", kind: .video, bytes: 200, photoLocalIdentifier: "saved")
+        let library = [
+            original,
+            kept,
+        ]
+        let afterSave = InventoryEdits.upsertPhoto(in: library, item: saved)
+        #expect(afterSave.map(\.name) == ["Compressed.mov", "DJI_0001.MP4", "IMG_0002.HEIC"])
+
+        let replaced = original.replacing(byteCount: 200)
+        let afterReplace = InventoryEdits.upsertPhoto(in: library, item: replaced)
+        #expect(afterReplace.map(\.byteCount) == [200, 20])
+        #expect(afterReplace.count == 2)
     }
 
     @Test func recordingDeviceComesFromDJIFileName() {
