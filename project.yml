@@ -10,6 +10,9 @@ settings:
     SWIFT_VERSION: "6.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
 targets:
   iDiskFreer:
     type: application
@@ -24,9 +27,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.freynolds.iDiskFreer
         PRODUCT_NAME: iDiskFreer
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
         INFOPLIST_KEY_CFBundleDisplayName: iDiskFreer
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -46,6 +48,8 @@ targets:
         LSSupportsOpeningDocumentsInPlace: false
         ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UIBackgroundModes:
           - processing
         BGTaskSchedulerPermittedIdentifiers:
@@ -61,9 +65,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.freynolds.iDiskFreer.widgets
         PRODUCT_NAME: iDiskFreerWidgets
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
         INFOPLIST_FILE: iDiskFreerWidgets/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: iDiskFreer
         INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -73,6 +76,9 @@ targets:
     info:
       path: iDiskFreerWidgets/Info.plist
       properties:
+        CFBundleDisplayName: iDiskFreer
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
   iDiskFreerTests:

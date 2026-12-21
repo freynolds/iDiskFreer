@@ -78,6 +78,7 @@ If Files fails, the Files tab shows a copyable error and a debug log. Copy that 
 - macOS with Xcode 27 or later
 - iOS 27 or later, because public Photos resource sizes (`dataSize`) start there
 - An Apple development team if you run on a physical device
+- An App ID for the Live Activity widget, `com.freynolds.iDiskFreer.widgets`, on the same team as `com.freynolds.iDiskFreer`. Xcode Cloud export needs a provisioning profile for that widget as well as the app.
 
 ## Open and run
 
@@ -85,7 +86,7 @@ If Files fails, the Files tab shows a copyable error and a debug log. Copy that 
 2. Open `iDiskFreer.xcodeproj` in Xcode.
 3. Select the **iDiskFreer** scheme.
 4. Choose an iPhone or iPad simulator, or a connected device.
-5. If you use a device, set your team under Signing & Capabilities.
+5. If you use a device, set your team under Signing & Capabilities for both **iDiskFreer** and **iDiskFreerWidgets**.
 6. Run the app.
 
 On first launch:
