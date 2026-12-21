@@ -24,7 +24,7 @@ Photos deletions go to Recently Deleted. iOS does not let a third-party app empt
 
 A third-party app can read the Photos library only after the user grants access. iOS can grant full access or limited access to selected items. iDiskFreer uses PhotoKit for that grant.
 
-On iOS 27, PhotoKit can report a resource size through the public `PHAssetResource.dataSize` property. That size can be unknown for some items. iDiskFreer does not download iCloud originals just to measure them, and it does not use private file-size APIs.
+On iOS 27, PhotoKit can report a resource size through the public `PHAssetResource.dataSize` property. That size can be unknown for some items. On iOS 26, Photos sizes stay unknown. iDiskFreer does not download iCloud originals just to measure them, and it does not use private file-size APIs.
 
 For preview, PhotoKit is asked first for a smaller image or a fast video representation, such as a 360p stream, when the original is only in iCloud. If that representation is unavailable, the app asks for an opportunistic preview instead of the original file. If a higher-quality copy is already on the device, Photos may show that instead.
 
@@ -75,12 +75,12 @@ If Files fails, the Files tab shows a copyable error and a debug log. Copy that 
 - Compression first checks free space. For a Photos video or a file that is not already on the iPhone, it reserves the original size for the download, the original size again for the compressed copy, and a margin of at least 200 MB. For a file already on the iPhone, it reserves the compressed-copy size and that margin. If free space is below that total, compression does not start and the user is told to remove items from the phone.
 - During download or open, the screen shows megabytes transferred and the total percent. Photos downloads use the original resource writer and the growing local file size so the percent can move. iCloud Drive downloads use the ubiquitous percent-downloaded metadata when it is available. During encoding, it shows the current step and that step’s percent.
 - The compression screen stays in front, and the idle timer is turned off, so the work can finish while the user stays in the app. Compressions started while another is running wait in an on-device queue.
-- iOS 27 can continue a user-started compression after the app is backgrounded through a continued processing task. That task shows one system progress card with the current download or encode text, a progress bar, and a stop control. That background run is not guaranteed: the system can expire it, and closing the app from the app switcher cancels it. The app does not also start its own Live Activity while that system card is available. If background continuation is not granted, the app can still show its own Live Activity for progress.
+- iOS 26 can continue a user-started compression after the app is backgrounded through a continued processing task. That task shows one system progress card with the current download or encode text, a progress bar, and a stop control. That background run is not guaranteed: the system can expire it, and closing the app from the app switcher cancels it. The app does not also start its own Live Activity while that system card is available. If background continuation is not granted, the app can still show its own Live Activity for progress.
 
 ## Requirements
 
 - macOS with Xcode 27 or later
-- iOS 27 or later, because public Photos resource sizes (`dataSize`) start there
+- iOS 26 or later. Public Photos resource sizes (`dataSize`) start at iOS 27; on iOS 26 those sizes stay unknown.
 - An Apple development team if you run on a physical device
 - An App ID for the Live Activity widget, `com.freynolds.iDiskFreer.widgets`, on the same team as `com.freynolds.iDiskFreer`. Xcode Cloud export needs a provisioning profile for that widget as well as the app.
 

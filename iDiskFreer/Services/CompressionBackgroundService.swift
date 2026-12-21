@@ -59,7 +59,11 @@ final class CompressionBackgroundService: @unchecked Sendable {
         )
         request.strategy = .queue
         do {
-            try await BGTaskScheduler.shared.submitTaskRequest(request)
+            if #available(iOS 27, *) {
+                try await BGTaskScheduler.shared.submitTaskRequest(request)
+            } else {
+                try BGTaskScheduler.shared.submit(request)
+            }
             AppLog.nonisolatedInfo("continued processing submitted id=\(identifier)")
             return .continuedProcessing
         } catch {

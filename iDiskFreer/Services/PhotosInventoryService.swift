@@ -67,11 +67,31 @@ enum PhotosInventoryService {
         return items
     }
 
+    static func resourceByteCount(of resources: [PHAssetResource]) -> Int64? {
+        // Public Photos resource sizes start at iOS 27. On iOS 26 leave the size unknown
+        // rather than downloading the original just to measure it.
+        guard #available(iOS 27, *) else { return nil }
+        let sizes = resources.compactMap(\.dataSize).map(Int64.init)
+        return sizes.isEmpty ? nil : sizes.reduce(0, +)
+    }
+
+    static func resourceByteCount(of resource: PHAssetResource?) -> Int64? {
+        guard let resource else { return nil }
+        guard #available(iOS 27, *) else { return nil }
+        return resource.dataSize.map(Int64.init)
+    }
+
+    static func resourceFilename(of resources: [PHAssetResource]) -> String? {
+        if #available(iOS 27, *) {
+            return resources.compactMap(\.filename).first
+        }
+        return resources.map(\.originalFilename).first { !$0.isEmpty }
+    }
+
     private static func item(from asset: PHAsset) -> InventoryItem {
         let resources = PHAssetResource.assetResources(for: asset)
-        let sizes = resources.compactMap(\.dataSize)
-        let byteCount: Int64? = sizes.isEmpty ? nil : sizes.reduce(0, +).int64Value
-        let filename = resources.compactMap(\.filename).first ?? defaultName(for: asset)
+        let byteCount = resourceByteCount(of: resources)
+        let filename = resourceFilename(of: resources) ?? defaultName(for: asset)
 
         return InventoryItem(
             id: "photo:\(asset.localIdentifier)",
@@ -133,8 +153,4 @@ enum PhotosInventoryService {
         @unknown default: .denied
         }
     }
-}
-
-private extension Int {
-    var int64Value: Int64 { Int64(self) }
 }

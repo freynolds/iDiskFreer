@@ -348,7 +348,7 @@ enum VideoCompressionService {
         let resources = PHAssetResource.assetResources(for: asset)
         let resource = resources.first { $0.type == .fullSizeVideo }
             ?? resources.first { $0.type == .video }
-        let totalBytes = expectedBytes ?? resource?.dataSize.map(Int64.init)
+        let totalBytes = expectedBytes ?? PhotosInventoryService.resourceByteCount(of: resource)
         progress(.transfer(phase: .downloading, completedBytes: 0, totalBytes: totalBytes, fraction: 0))
 
         if let resource {
@@ -1095,8 +1095,7 @@ enum VideoCompressionService {
         }
         guard let avAsset else { return nil }
         let resources = PHAssetResource.assetResources(for: asset)
-        let sizes = resources.compactMap(\.dataSize).map(Int64.init)
-        let bytes = sizes.isEmpty ? nil : sizes.reduce(0, +)
+        let bytes = PhotosInventoryService.resourceByteCount(of: resources)
         return await metadata(from: avAsset, originalByteCount: bytes, fallbackDuration: asset.duration, width: asset.pixelWidth, height: asset.pixelHeight)
     }
 
