@@ -14,7 +14,7 @@ iDiskFreer is a native iPhone and iPad app that helps you see where storage is g
 - Compresses Photos videos and videos in the chosen Files folder. The user picks quality, output size, and audio handling. After compression finishes, a review screen plays the original and the compressed result together. The user can replace the video, save both, or discard the compressed result. Selecting Compress, and opening that review screen, pauses and stops any preview playback the app owns.
 - Before compression downloads a video, the app checks free space for the original and the compressed copy. If space is too tight, it asks the user to remove items and does not start the download.
 - While compressing, the screen stays up and shows download or open progress in megabytes and percent, then encoding steps with a percent. A queue runs one compression at a time. iOS may continue a user-started compression in the background and show one system progress card, but it can still stop the job.
-- Shows the app cache size and can clear temporary preview files.
+- Shows the app cache size and clears temporary preview files each time the app starts. A file that disappears while the cache is being cleared, such as a short-lived SQLite temp file, is not reported as a failure.
 
 Photos deletions go to Recently Deleted. iOS does not let a third-party app empty Recently Deleted, so the space is fully freed only after that album is emptied.
 
@@ -101,7 +101,7 @@ On first launch:
 3. Use the **Overview** tab to see Photos and Files first, including analysis progress, then size by type and the largest items. Open Photos or Open Files from those Overview sections.
 4. Open an item to preview it, or tap **Select** to delete several items at once.
 5. Open a video to compress it. Choose quality and size, stay on the compression screen until it finishes, then review the original and compressed videos together. Replace the video, save both, or discard the compressed result.
-6. Use **Overview** to see the app cache at the end of the list and clear it. Previewing videos can add temporary files to that cache.
+6. Use **Overview** to see the app cache at the end of the list. The app clears that cache on launch. Previewing videos can add temporary files again, and Clear cache removes them.
 
 The simulator often has a small sample photo library and may not be signed into iCloud. Use a device signed into iCloud to check a real Photos library and iCloud Drive folders.
 

@@ -397,6 +397,35 @@ struct InventoryQueryTests {
         #expect(RecordingDeviceService.fromFileName("holiday.mov") == nil)
     }
 
+    @Test func vanishedCacheFileIsNotAClearFailure() throws {
+        let underlying = NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXError.ENOENT.rawValue))
+        let vanished = NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSFileNoSuchFileError,
+            userInfo: [
+                NSFilePathErrorKey: "/tmp/tmpsqlitetruncatedbHqxJAD",
+                NSUnderlyingErrorKey: underlying,
+            ]
+        )
+        #expect(AppCacheService.isMissingFile(vanished))
+        #expect(AppCacheService.isMissingFile(NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXError.EBUSY.rawValue))) == false)
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("idiskfreer-cache-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let gone = directory.appendingPathComponent("tmpsqlitetruncatedbHqxJAD")
+        try Data("temp".utf8).write(to: gone)
+        try FileManager.default.removeItem(at: gone)
+        try AppCacheService.removeCacheItem(at: gone)
+
+        let preview = directory.appendingPathComponent("preview.jpg")
+        try Data("jpg".utf8).write(to: preview)
+        try AppCacheService.removeCacheItem(at: preview)
+        #expect(FileManager.default.fileExists(atPath: preview.path) == false)
+    }
+
     @Test func fileURLPreservesQuotesColonsAccentsAndTrailingSpaces() {
         let folder = URL(fileURLWithPath: "/tmp/Videos mama", isDirectory: true)
         let names = [

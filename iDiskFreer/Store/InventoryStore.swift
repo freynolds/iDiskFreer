@@ -77,10 +77,9 @@ final class InventoryStore {
 
     init() {
         selectedFolderName = UserDefaults.standard.string(forKey: folderNameDefaultsKey)
-        AppCacheService.prepare()
-        cacheSnapshot = AppCacheService.snapshot()
         CompressionBackgroundService.shared.registerAtLaunch()
-        log.info("InventoryStore started folder=\(selectedFolderName ?? "none") cache=\(cacheSnapshot.byteCount)")
+        log.info("InventoryStore started folder=\(selectedFolderName ?? "none")")
+        clearCache()
     }
 
     func registerPreviewPlayer(_ player: AVPlayer) {
@@ -112,18 +111,24 @@ final class InventoryStore {
     }
 
     func clearCache() {
+        guard !isClearingCache else { return }
         isClearingCache = true
         cacheError = nil
-        do {
-            try AppCacheService.clear()
-            refreshCacheSize()
-            deviceStorage = DeviceStorageService.currentSnapshot()
-            log.info("cache cleared")
-        } catch {
-            cacheError = ErrorText.detailed(error, context: "Could not clear the app cache")
-            log.error(error, context: "clearCache failed")
+        Task { @MainActor in
+            do {
+                let snapshot = try await Task.detached(priority: .utility) {
+                    try AppCacheService.clear()
+                }.value
+                cacheSnapshot = snapshot
+                deviceStorage = DeviceStorageService.currentSnapshot()
+                log.info("cache cleared bytes=\(snapshot.byteCount) files=\(snapshot.fileCount)")
+            } catch {
+                cacheError = ErrorText.detailed(error, context: "Could not clear the app cache")
+                log.error(error, context: "clearCache failed")
+                refreshCacheSize()
+            }
+            isClearingCache = false
         }
-        isClearingCache = false
     }
 
     func requestPhotosAccess() async {

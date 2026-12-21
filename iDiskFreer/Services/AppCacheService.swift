@@ -49,24 +49,80 @@ enum AppCacheService {
         AppLog.nonisolatedInfo("cache stored preview key=\(safeKey) bytes=\(data.count)")
     }
 
-    static func clear() throws {
+    static func clear() throws -> AppCacheSnapshot {
         AppLog.nonisolatedInfo("cache clear start")
         URLCache.shared.removeAllCachedResponses()
 
         let fileManager = FileManager.default
+        var blocking: Error?
         for root in measuredRoots() {
             guard fileManager.fileExists(atPath: root.path) else { continue }
-            let children = try fileManager.contentsOfDirectory(
-                at: root,
-                includingPropertiesForKeys: nil,
-                options: []
-            )
+            let children: [URL]
+            do {
+                children = try fileManager.contentsOfDirectory(
+                    at: root,
+                    includingPropertiesForKeys: nil,
+                    options: []
+                )
+            } catch {
+                if isMissingFile(error) { continue }
+                AppLog.nonisolatedError(error, context: "cache clear could not list \(root.lastPathComponent)")
+                if blocking == nil { blocking = error }
+                continue
+            }
             for child in children {
-                try fileManager.removeItem(at: child)
+                do {
+                    try removeCacheItem(at: child, fileManager: fileManager)
+                } catch {
+                    AppLog.nonisolatedError(error, context: "cache clear could not remove \(child.lastPathComponent)")
+                    if isOwnCache(child), blocking == nil {
+                        blocking = error
+                    }
+                }
             }
         }
         prepare()
-        AppLog.nonisolatedInfo("cache clear finished size=\(snapshot().byteCount)")
+        let cleared = snapshot()
+        if let blocking {
+            throw blocking
+        }
+        AppLog.nonisolatedInfo("cache clear finished size=\(cleared.byteCount)")
+        return cleared
+    }
+
+    static func removeCacheItem(at url: URL, fileManager: FileManager = .default) throws {
+        do {
+            try fileManager.removeItem(at: url)
+        } catch {
+            if isMissingFile(error) {
+                AppLog.nonisolatedInfo("cache item already gone name=\(url.lastPathComponent)")
+                return
+            }
+            throw error
+        }
+    }
+
+    static func isMissingFile(_ error: Error) -> Bool {
+        isMissingFile(error, depth: 0)
+    }
+
+    private static func isMissingFile(_ error: Error, depth: Int) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain,
+           nsError.code == NSFileNoSuchFileError || nsError.code == NSFileReadNoSuchFileError {
+            return true
+        }
+        if nsError.domain == NSPOSIXErrorDomain, nsError.code == Int(POSIXError.ENOENT.rawValue) {
+            return true
+        }
+        guard depth < 4, let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error else {
+            return false
+        }
+        return isMissingFile(underlying, depth: depth + 1)
+    }
+
+    private static func isOwnCache(_ url: URL) -> Bool {
+        url.standardizedFileURL.path.hasPrefix(cacheDirectory.standardizedFileURL.path)
     }
 
     private static func measuredRoots() -> [URL] {

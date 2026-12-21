@@ -121,7 +121,7 @@ struct OverviewView: View {
                 Section("App cache") {
                     LabeledContent("Size", value: store.cacheSnapshot.formattedSize)
                     LabeledContent("Cached files", value: "\(store.cacheSnapshot.fileCount)")
-                    Text("Previewing photos and videos can download data into this cache. Clearing it removes those temporary files. Photos and iCloud Drive originals stay where they are.")
+                    Text("Temporary preview files are cleared each time the app starts. Clearing again removes anything downloaded since then. Photos and iCloud Drive originals stay where they are.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Button("Clear cache", role: .destructive) {
