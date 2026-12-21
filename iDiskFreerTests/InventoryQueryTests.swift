@@ -114,6 +114,32 @@ struct InventoryQueryTests {
         )
     }
 
+    @Test func rotatedBufferKeepsDisplaySizeAndDoesNotEncodeTheRotatedSize() {
+        let portraitBuffer = CGSize(width: 808, height: 1436)
+        let rotation = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1436, ty: 0)
+        let layout = VideoCompressionService.encodedLayout(
+            naturalSize: portraitBuffer,
+            preferredTransform: rotation,
+            resolution: .original
+        )
+        #expect(layout.bufferWidth == 808)
+        #expect(layout.bufferHeight == 1436)
+        #expect(layout.displayWidth == 1436)
+        #expect(layout.displayHeight == 808)
+        #expect(layout.transform.tx == 1436)
+        #expect(layout.transform.ty == 0)
+
+        let upright = VideoCompressionService.encodedLayout(
+            naturalSize: CGSize(width: 1436, height: 808),
+            preferredTransform: .identity,
+            resolution: .original
+        )
+        #expect(upright.bufferWidth == 1436)
+        #expect(upright.bufferHeight == 808)
+        #expect(upright.displayWidth == 1436)
+        #expect(upright.displayHeight == 808)
+    }
+
     @Test func compressionKeepsSmallerOriginalAndCapsLongSide() {
         let source = CGSize(width: 3840, height: 2160)
         let capped = VideoCompressionService.outputSize(for: source, resolution: .p1080)

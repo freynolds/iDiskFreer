@@ -180,6 +180,52 @@ enum VideoCompressionService {
         }
     }
 
+    struct EncodedVideoLayout: Equatable {
+        var bufferWidth: Int
+        var bufferHeight: Int
+        var displayWidth: Int
+        var displayHeight: Int
+        var transform: CGAffineTransform
+    }
+
+    /// Pixel buffers stay in the track’s encoded orientation. The preferred
+    /// transform is what turns that buffer into the landscape or portrait image
+    /// the user sees. The writer dimensions have to match the buffers; copying
+    /// the transform on top of the already-rotated display size turns the
+    /// picture sideways.
+    static func encodedLayout(
+        naturalSize: CGSize,
+        preferredTransform: CGAffineTransform,
+        resolution: CompressionResolution
+    ) -> EncodedVideoLayout {
+        let buffer = CGSize(width: abs(naturalSize.width), height: abs(naturalSize.height))
+        let scaled = outputSize(for: buffer, resolution: resolution)
+        let scaleX = buffer.width > 0 ? scaled.width / buffer.width : 1
+        let scaleY = buffer.height > 0 ? scaled.height / buffer.height : 1
+        var transform = preferredTransform
+        transform.tx *= scaleX
+        transform.ty *= scaleY
+        let display = orientedDisplaySize(buffer: scaled, transform: transform)
+        return EncodedVideoLayout(
+            bufferWidth: Int(scaled.width),
+            bufferHeight: Int(scaled.height),
+            displayWidth: Int(display.width),
+            displayHeight: Int(display.height),
+            transform: transform
+        )
+    }
+
+    static func orientedDisplaySize(buffer: CGSize, transform: CGAffineTransform) -> CGSize {
+        let rect = CGRect(origin: .zero, size: buffer).applying(transform).standardized
+        let width = abs(rect.width)
+        let height = abs(rect.height)
+        guard width >= 2, height >= 2 else { return buffer }
+        return CGSize(
+            width: CGFloat(even(Int(width.rounded()))),
+            height: CGFloat(even(Int(height.rounded())))
+        )
+    }
+
     static func outputSize(for source: CGSize, resolution: CompressionResolution) -> CGSize {
         let width = abs(source.width)
         let height = abs(source.height)
@@ -617,16 +663,16 @@ enum VideoCompressionService {
         try cancelFlag.throwIfCancelled()
         progress(.encoding(step: 2, of: stepCount, name: "Preparing the encoder", fraction: 0))
 
-        let naturalSize = videoTrack.naturalSize
-        let transform = videoTrack.preferredTransform
-        let rendered = naturalSize.applying(transform)
-        let sourceSize = CGSize(width: abs(rendered.width), height: abs(rendered.height))
-        let outputSize = outputSize(for: sourceSize, resolution: settings.resolution)
+        let layout = encodedLayout(
+            naturalSize: videoTrack.naturalSize,
+            preferredTransform: videoTrack.preferredTransform,
+            resolution: settings.resolution
+        )
         let codec = preferredCodec()
         let frameRate = videoTrack.nominalFrameRate
         let bitrate = videoBitrate(
-            width: Int(outputSize.width),
-            height: Int(outputSize.height),
+            width: layout.bufferWidth,
+            height: layout.bufferHeight,
             frameRate: frameRate,
             quality: settings.quality,
             codec: codec
@@ -664,7 +710,7 @@ enum VideoCompressionService {
         }
 
         AppLog.nonisolatedInfo(
-            "compress start codec=\(codec.name) size=\(Int(outputSize.width))x\(Int(outputSize.height)) bitrate=\(bitrate) audio=\(audioSummary)"
+            "compress start codec=\(codec.name) buffer=\(layout.bufferWidth)x\(layout.bufferHeight) display=\(layout.displayWidth)x\(layout.displayHeight) bitrate=\(bitrate) audio=\(audioSummary)"
         )
 
         if FileManager.default.fileExists(atPath: outputURL.path) {
@@ -691,8 +737,8 @@ enum VideoCompressionService {
             mediaType: .video,
             outputSettings: [
                 AVVideoCodecKey: codec.codec,
-                AVVideoWidthKey: Int(outputSize.width),
-                AVVideoHeightKey: Int(outputSize.height),
+                AVVideoWidthKey: layout.bufferWidth,
+                AVVideoHeightKey: layout.bufferHeight,
                 AVVideoCompressionPropertiesKey: [
                     AVVideoAverageBitRateKey: bitrate,
                     AVVideoExpectedSourceFrameRateKey: frameRate > 0 ? frameRate : 30,
@@ -700,7 +746,7 @@ enum VideoCompressionService {
             ]
         )
         writerVideo.expectsMediaDataInRealTime = false
-        writerVideo.transform = transform
+        writerVideo.transform = layout.transform
         guard writer.canAdd(writerVideo) else {
             throw VideoCompressionError.writerFailed("This device cannot write \(codec.name) video.")
         }
@@ -885,8 +931,8 @@ enum VideoCompressionService {
             compressedByteCount: compressedSize,
             codecName: codec.name,
             audioSummary: audioSummary,
-            outputWidth: Int(outputSize.width),
-            outputHeight: Int(outputSize.height),
+            outputWidth: layout.displayWidth,
+            outputHeight: layout.displayHeight,
             originalVideoCodec: originalVideoCodec,
             originalVideoBitrate: originalVideoBitrate > 0 ? originalVideoBitrate : nil,
             targetVideoBitrate: bitrate,
@@ -1114,7 +1160,11 @@ enum VideoCompressionService {
             guard let videoTrack = videoTracks.first else { return nil }
             let naturalSize = (try? await videoTrack.load(.naturalSize)) ?? videoTrack.naturalSize
             let transform = (try? await videoTrack.load(.preferredTransform)) ?? videoTrack.preferredTransform
-            let rendered = naturalSize.applying(transform)
+            let layout = encodedLayout(
+                naturalSize: naturalSize,
+                preferredTransform: transform,
+                resolution: .original
+            )
             let frameRate = (try? await videoTrack.load(.nominalFrameRate)) ?? videoTrack.nominalFrameRate
             let videoBitrate = Double((try? await videoTrack.load(.estimatedDataRate)) ?? videoTrack.estimatedDataRate)
             let audioTrack = audioTracks.first
@@ -1125,8 +1175,8 @@ enum VideoCompressionService {
             }
             return CompressionSourceMetadata(
                 duration: duration > 0 ? duration : fallbackDuration,
-                pixelWidth: Int(abs(rendered.width)) > 0 ? Int(abs(rendered.width)) : width,
-                pixelHeight: Int(abs(rendered.height)) > 0 ? Int(abs(rendered.height)) : height,
+                pixelWidth: layout.displayWidth > 0 ? layout.displayWidth : width,
+                pixelHeight: layout.displayHeight > 0 ? layout.displayHeight : height,
                 frameRate: frameRate > 0 ? frameRate : nil,
                 originalByteCount: originalByteCount,
                 videoCodec: videoCodecName(for: videoSubtype(for: videoTrack)),
