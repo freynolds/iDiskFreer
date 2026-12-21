@@ -93,10 +93,10 @@ On first launch:
 
 1. Open the **Photos** tab and allow access. Full access gives a complete library inventory. Limited access inventories only the items you select.
 2. Open the **Files** tab and choose a folder. Pick an iCloud Drive folder if you want that part of iCloud inventoried.
-3. Use the **Overview** tab to see size by type and the largest items.
+3. Use the **Overview** tab to see Photos and Files first, including analysis progress, then size by type and the largest items. Open Photos or Open Files from those Overview sections.
 4. Open an item to preview it, or tap **Select** to delete several items at once.
 5. Open a video to compress it. Choose quality and size, stay on the compression screen until it finishes, then save a smaller copy or confirm replacing the original.
-6. Use **Overview** to see the app cache and clear it. Previewing videos can add temporary files to that cache.
+6. Use **Overview** to see the app cache at the end of the list and clear it. Previewing videos can add temporary files to that cache.
 
 The simulator often has a small sample photo library and may not be signed into iCloud. Use a device signed into iCloud to check a real Photos library and iCloud Drive folders.
 

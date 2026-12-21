@@ -1,17 +1,24 @@
 import SwiftUI
 
+enum AppTab: Hashable {
+    case overview
+    case photos
+    case files
+}
+
 struct RootView: View {
     @Environment(InventoryStore.self) private var store
+    @State private var selectedTab: AppTab = .overview
 
     var body: some View {
-        TabView {
-            Tab("Overview", systemImage: "internaldrive") {
-                OverviewView()
+        TabView(selection: $selectedTab) {
+            Tab("Overview", systemImage: "internaldrive", value: AppTab.overview) {
+                OverviewView(selectedTab: $selectedTab)
             }
-            Tab("Photos", systemImage: "photo.on.rectangle") {
+            Tab("Photos", systemImage: "photo.on.rectangle", value: AppTab.photos) {
                 PhotosInventoryView()
             }
-            Tab("Files", systemImage: "folder") {
+            Tab("Files", systemImage: "folder", value: AppTab.files) {
                 FilesInventoryView()
             }
         }

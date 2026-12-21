@@ -2,23 +2,44 @@ import SwiftUI
 
 struct OverviewView: View {
     @Environment(InventoryStore.self) private var store
+    @Binding var selectedTab: AppTab
     @State private var confirmClearCache = false
 
     var body: some View {
         NavigationStack {
             List {
-                Section("App cache") {
-                    LabeledContent("Size", value: store.cacheSnapshot.formattedSize)
-                    LabeledContent("Cached files", value: "\(store.cacheSnapshot.fileCount)")
-                    Text("Previewing photos and videos can download data into this cache. Clearing it removes those temporary files. Photos and iCloud Drive originals stay where they are.")
+                Section("Photos") {
+                    LabeledContent("Access", value: store.photosAccess.title)
+                    LabeledContent("Items", value: "\(store.photoItems.count)")
+                    LabeledContent("Known size", value: ByteFormatting.string(for: InventorySummaries.knownByteCount(of: store.photoItems)))
+                    if InventorySummaries.unknownSizeCount(of: store.photoItems) > 0 {
+                        LabeledContent(
+                            "Unknown size",
+                            value: "\(InventorySummaries.unknownSizeCount(of: store.photoItems))"
+                        )
+                    }
+                    photosAnalysisProgress
+                    if let error = store.photosError {
+                        CopyableErrorView(title: "Photos error", message: error)
+                    }
+                    Button("Open Photos") {
+                        selectedTab = .photos
+                    }
+                }
+
+                Section("Files") {
+                    LabeledContent("Folder", value: store.selectedFolderName ?? "None chosen")
+                    LabeledContent("Items", value: "\(store.fileItems.count)")
+                    LabeledContent("Known size", value: ByteFormatting.string(for: InventorySummaries.knownByteCount(of: store.fileItems)))
+                    Text("iCloud Drive is limited to folders you pick. The app cannot list the whole Drive.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Button("Clear cache", role: .destructive) {
-                        confirmClearCache = true
+                    filesAnalysisProgress
+                    if let error = store.filesError {
+                        CopyableErrorView(title: "Files error", message: error)
                     }
-                    .disabled(store.isClearingCache)
-                    if let error = store.cacheError {
-                        CopyableErrorView(title: "Cache error", message: error)
+                    Button("Open Files") {
+                        selectedTab = .files
                     }
                 }
 
@@ -32,27 +53,6 @@ struct OverviewView: View {
                             .foregroundStyle(.secondary)
                     }
                     Text("These numbers are the whole device. iDiskFreer cannot read the iCloud storage quota.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("Photos") {
-                    LabeledContent("Access", value: store.photosAccess.title)
-                    LabeledContent("Items", value: "\(store.photoItems.count)")
-                    LabeledContent("Known size", value: ByteFormatting.string(for: InventorySummaries.knownByteCount(of: store.photoItems)))
-                    if InventorySummaries.unknownSizeCount(of: store.photoItems) > 0 {
-                        LabeledContent(
-                            "Unknown size",
-                            value: "\(InventorySummaries.unknownSizeCount(of: store.photoItems))"
-                        )
-                    }
-                }
-
-                Section("Chosen files") {
-                    LabeledContent("Folder", value: store.selectedFolderName ?? "None chosen")
-                    LabeledContent("Items", value: "\(store.fileItems.count)")
-                    LabeledContent("Known size", value: ByteFormatting.string(for: InventorySummaries.knownByteCount(of: store.fileItems)))
-                    Text("iCloud Drive is limited to folders you pick. The app cannot list the whole Drive.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -92,15 +92,24 @@ struct OverviewView: View {
                     }
                 }
 
-                if let error = store.filesError {
-                    Section {
-                        CopyableErrorView(title: "Files error", message: error)
-                    }
-                }
-
                 Section("This version") {
                     Text("You can preview items, compress videos, and delete the ones you select. Replacing an original with a compressed copy is how that space is freed.")
                         .foregroundStyle(.secondary)
+                }
+
+                Section("App cache") {
+                    LabeledContent("Size", value: store.cacheSnapshot.formattedSize)
+                    LabeledContent("Cached files", value: "\(store.cacheSnapshot.fileCount)")
+                    Text("Previewing photos and videos can download data into this cache. Clearing it removes those temporary files. Photos and iCloud Drive originals stay where they are.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("Clear cache", role: .destructive) {
+                        confirmClearCache = true
+                    }
+                    .disabled(store.isClearingCache)
+                    if let error = store.cacheError {
+                        CopyableErrorView(title: "Cache error", message: error)
+                    }
                 }
             }
             .navigationTitle("iDiskFreer")
@@ -130,6 +139,60 @@ struct OverviewView: View {
                     await store.scanPhotos()
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var photosAnalysisProgress: some View {
+        if store.isScanningPhotos {
+            if let progress = store.photosScanProgress, progress.total > 0 {
+                ProgressView(value: Double(progress.completed), total: Double(progress.total))
+                Text("Analyzing Photos… \(progress.completed) of \(progress.total)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ProgressView("Analyzing Photos…")
+            }
+        } else if store.lastPhotosScan != nil {
+            Text("Photos analysis finished. \(store.photoItems.count) items.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else if store.photosAccess.canReadLibrary {
+            Text("Photos analysis has not started.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else {
+            Text("Photos analysis needs library access first.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var filesAnalysisProgress: some View {
+        if store.isScanningFiles {
+            ProgressView()
+            if let progress = store.filesScanProgress, progress.completed > 0 {
+                Text("Analyzing Files… \(progress.completed) files. Now reading \(progress.currentName).")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Analyzing Files…")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        } else if store.selectedFolderName == nil {
+            Text("Files analysis has not started. Choose a folder on the Files tab.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else if store.lastFilesScan != nil {
+            Text("Files analysis finished. \(store.fileItems.count) items.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else {
+            Text("Files analysis has not started.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }
