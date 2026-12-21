@@ -322,11 +322,13 @@ struct InventoryQueryTests {
         #expect(top[0].itemCount == 2)
     }
 
-    @Test func recordingDeviceLabelPrefersModelWhenItAlreadyIncludesMake() {
-        #expect(RecordingDeviceService.label(make: "Apple", model: "iPhone 15 Pro") == "Apple iPhone 15 Pro")
-        #expect(RecordingDeviceService.label(make: "Apple", model: "Apple iPhone 15 Pro") == "Apple iPhone 15 Pro")
-        #expect(RecordingDeviceService.label(make: nil, model: "iPhone 15") == "iPhone 15")
-        #expect(RecordingDeviceService.label(make: "  ", model: nil) == nil)
+    @Test func recordingDeviceComesFromDJIFileName() {
+        #expect(RecordingDeviceService.fromFileName("DJI_0001.MP4") == "DJI")
+        #expect(RecordingDeviceService.fromFileName("DJI_20231221120000_0001_D.MP4") == "DJI")
+        #expect(RecordingDeviceService.fromFileName("DJI Mini 4 Pro_0001.MP4") == "DJI Mini 4 Pro")
+        #expect(RecordingDeviceService.fromFileName("dji-air-3s_0042.mov") == "DJI air 3s")
+        #expect(RecordingDeviceService.fromFileName("IMG_0001.HEIC") == nil)
+        #expect(RecordingDeviceService.fromFileName("holiday.mov") == nil)
     }
 
     @Test func fileURLPreservesQuotesColonsAccentsAndTrailingSpaces() {

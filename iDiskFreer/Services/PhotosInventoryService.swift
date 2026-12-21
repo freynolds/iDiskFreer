@@ -109,7 +109,7 @@ enum PhotosInventoryService {
             relativePath: nil,
             photoLocalIdentifier: asset.localIdentifier,
             fileURLString: nil,
-            recordingDevice: nil
+            recordingDevice: RecordingDeviceService.fromFileName(filename)
         )
     }
 

@@ -39,9 +39,6 @@ final class InventoryStore {
     var compressionError: String?
     var compressionSaveMessage: String?
     var isCompressing = false
-    var isReadingPhotoDevices = false
-    var photoDeviceProgressCompleted = 0
-    var photoDeviceProgressTotal = 0
     var compressionProgress = CompressionProgress.checkingSpace()
     var compressionItemName = ""
     var compressionQueueCount = 0
@@ -54,7 +51,6 @@ final class InventoryStore {
 
     private var photosScanTask: Task<Void, Never>?
     private var filesScanTask: Task<Void, Never>?
-    private var photoDeviceTask: Task<Void, Never>?
     private var compressionBusy = false
     private var compressionWaiters: [CheckedContinuation<Void, Never>] = []
     private let bookmarkDefaultsKey = "iDiskFreer.driveFolderBookmark"
@@ -149,7 +145,6 @@ final class InventoryStore {
                 self.photoItems = items
                 self.lastPhotosScan = .now
                 self.log.info("Photos scan finished count=\(items.count)")
-                self.startPhotoDeviceEnrichment()
             } catch is CancellationError {
                 self.log.info("Photos scan cancelled")
             } catch {
@@ -567,41 +562,5 @@ final class InventoryStore {
         try? FileManager.default.removeItem(at: result.outputURL)
         refreshCacheSize()
         log.info("discarded compressed result path=\(result.outputURL.lastPathComponent)")
-    }
-
-    private func startPhotoDeviceEnrichment() {
-        photoDeviceTask?.cancel()
-        let items = photoItems
-        photoDeviceProgressCompleted = 0
-        photoDeviceProgressTotal = items.count
-        guard !items.isEmpty else {
-            isReadingPhotoDevices = false
-            return
-        }
-        isReadingPhotoDevices = true
-        photoDeviceTask = Task { [weak self] in
-            guard let self else { return }
-            await self.enrichPhotoRecordingDevices(items)
-        }
-    }
-
-    private func enrichPhotoRecordingDevices(_ items: [InventoryItem]) async {
-        var completed = 0
-        for item in items {
-            if Task.isCancelled { break }
-            var device: String?
-            if let identifier = item.photoLocalIdentifier {
-                device = await RecordingDeviceService.fromPhotoAsset(localIdentifier: identifier)
-            }
-            if let index = photoItems.firstIndex(where: { $0.id == item.id }) {
-                photoItems[index] = photoItems[index].withRecordingDevice(device)
-            }
-            completed += 1
-            photoDeviceProgressCompleted = completed
-            if completed.isMultiple(of: 20) || completed == items.count {
-                log.info("photo recording devices \(completed) of \(items.count)")
-            }
-        }
-        isReadingPhotoDevices = false
     }
 }

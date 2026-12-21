@@ -7,7 +7,7 @@ iDiskFreer is a native iPhone and iPad app that helps you see where storage is g
 - Asks for Photos access and inventories the photos and videos the system allows the app to see.
 - Lets you choose a folder in Files, then inventories that folder and its subfolders.
 - Shows device capacity and free space for the iPhone itself.
-- Sorts and filters by size, type, date, name, and recording device.
+- Sorts and filters by size, type, date, name, and recording device. The device comes from the file name. A name that starts with DJI, such as `DJI_0001.MP4` or `DJI Mini 4 Pro_0001.MP4`, is grouped as that device. The app does not read camera metadata for this filter.
 - Summarizes known size by type, lists the largest items, and lists the top 5 recording devices.
 - Opens a low-quality preview of a photo or video without asking Photos for the original file.
 - Selects one or more items and deletes them after confirmation.

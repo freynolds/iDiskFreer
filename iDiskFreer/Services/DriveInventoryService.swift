@@ -378,18 +378,8 @@ enum DriveInventoryService {
             relativePath: relativePath,
             photoLocalIdentifier: nil,
             fileURLString: fileURL.absoluteString,
-            recordingDevice: recordingDevice(fileURL: fileURL, kind: kind, cloudAvailability: availability)
+            recordingDevice: RecordingDeviceService.fromFileName(displayName)
         )
-    }
-
-    private static func recordingDevice(
-        fileURL: URL,
-        kind: InventoryKind,
-        cloudAvailability: CloudAvailability
-    ) -> String? {
-        guard cloudAvailability == .local else { return nil }
-        guard kind == .imageFile || kind == .videoFile else { return nil }
-        return RecordingDeviceService.fromFile(url: fileURL, kind: kind)
     }
 
     private static func byteCount(from values: URLResourceValues?) -> Int64? {

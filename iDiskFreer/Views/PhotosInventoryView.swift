@@ -94,11 +94,6 @@ struct PhotosInventoryView: View {
                     availableKinds: photoKinds,
                     availableDevices: InventorySummaries.recordingDevices(of: store.photoItems)
                 )
-                if store.isReadingPhotoDevices {
-                    Text("Reading recording devices… \(store.photoDeviceProgressCompleted) of \(store.photoDeviceProgressTotal). iCloud-only items stay unknown until they are on this iPhone.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
             }
 
             if store.isScanningPhotos {
