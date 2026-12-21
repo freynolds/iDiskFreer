@@ -180,15 +180,53 @@ struct InventoryQueryTests {
         settings.resolution = .p1080
         settings.audio = .automatic
         let balanced = CompressionEstimate.make(metadata: metadata, settings: settings, codec: .hevc)
-        settings.quality = .small
-        let small = CompressionEstimate.make(metadata: metadata, settings: settings, codec: .hevc)
+        settings.quality = .high
+        let high = CompressionEstimate.make(metadata: metadata, settings: settings, codec: .hevc)
+        settings.quality = .higher
+        let higher = CompressionEstimate.make(metadata: metadata, settings: settings, codec: .hevc)
 
         #expect(balanced.targetVideoBitrate != nil)
-        #expect((small.targetVideoBitrate ?? 0) < (balanced.targetVideoBitrate ?? 0))
-        #expect((small.estimatedByteCount ?? 0) < (balanced.estimatedByteCount ?? 0))
+        #expect((balanced.targetVideoBitrate ?? 0) < (high.targetVideoBitrate ?? 0))
+        #expect((high.targetVideoBitrate ?? 0) < (higher.targetVideoBitrate ?? 0))
+        #expect((balanced.estimatedByteCount ?? 0) < (high.estimatedByteCount ?? 0))
+        #expect((high.estimatedByteCount ?? 0) < (higher.estimatedByteCount ?? 0))
         #expect((balanced.estimatedSavings ?? 0) > 0)
         #expect(balanced.outputWidth == 1920)
         #expect(balanced.outputHeight == 1080)
+    }
+
+    @Test func higherQualityRaisesBitrateAboveHighEvenWhenCapped() {
+        let high = VideoCompressionService.videoBitrate(
+            width: 3840,
+            height: 2160,
+            frameRate: 60,
+            quality: .high,
+            codec: .hevc
+        )
+        let higher = VideoCompressionService.videoBitrate(
+            width: 3840,
+            height: 2160,
+            frameRate: 60,
+            quality: .higher,
+            codec: .hevc
+        )
+        #expect(high == 40_000_000)
+        #expect(higher > high)
+        #expect(higher == 79_626_240)
+    }
+
+    @Test func compressionQualityPersistsAndMapsRemovedSmallToBalanced() {
+        let defaults = UserDefaults(suiteName: "iDiskFreerTests.compressionQuality")!
+        defaults.removePersistentDomain(forName: "iDiskFreerTests.compressionQuality")
+        #expect(CompressionQuality.restored(from: defaults) == .balanced)
+
+        CompressionQuality.higher.persist(to: defaults)
+        #expect(CompressionQuality.restored(from: defaults) == .higher)
+
+        defaults.set("small", forKey: CompressionQuality.defaultsKey)
+        #expect(CompressionQuality.restored(from: defaults) == .balanced)
+        #expect(CompressionQuality.allCases.map(\.title) == ["Higher", "High", "Balanced"])
+        defaults.removePersistentDomain(forName: "iDiskFreerTests.compressionQuality")
     }
 
     @Test func downloadProgressShowsMegabytesAndPercent() {

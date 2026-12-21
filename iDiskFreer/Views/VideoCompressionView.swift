@@ -5,7 +5,7 @@ struct VideoCompressionView: View {
     var onReplaceSucceeded: (() -> Void)?
     @Environment(InventoryStore.self) private var store
 
-    @State private var settings = CompressionSettings()
+    @State private var settings = CompressionSettings(quality: CompressionQuality.restored())
     @State private var isCompressing = false
     @State private var progress = CompressionProgress.checkingSpace()
     @State private var status = "The original is not downloaded until compression starts."
@@ -26,6 +26,9 @@ struct VideoCompressionView: View {
                 ForEach(CompressionQuality.allCases) { quality in
                     Text(quality.title).tag(quality)
                 }
+            }
+            .onChange(of: settings.quality) { _, quality in
+                quality.persist()
             }
             Picker("Size", selection: $settings.resolution) {
                 ForEach(CompressionResolution.allCases) { resolution in
@@ -118,6 +121,7 @@ struct VideoCompressionView: View {
             }
         }
         .task {
+            settings.quality = CompressionQuality.restored()
             codecName = VideoCompressionService.preferredCodec().name
             metadata = .fromInventoryItem(item)
             metadata = await VideoCompressionService.loadSourceMetadata(for: item)

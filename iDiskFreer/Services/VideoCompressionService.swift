@@ -6,26 +6,46 @@ import Photos
 import VideoToolbox
 
 enum CompressionQuality: String, CaseIterable, Identifiable, Sendable {
+    case higher
     case high
     case balanced
-    case small
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .higher: "Higher"
         case .high: "High"
         case .balanced: "Balanced"
-        case .small: "Small"
         }
     }
 
     var hevcBitsPerPixel: Double {
         switch self {
+        case .higher: 0.16
         case .high: 0.10
         case .balanced: 0.06
-        case .small: 0.035
         }
+    }
+
+    var maxVideoBitrate: Int {
+        switch self {
+        case .higher: 80_000_000
+        case .high: 40_000_000
+        case .balanced: 40_000_000
+        }
+    }
+
+    static let defaultsKey = "iDiskFreer.compressionQuality"
+
+    static func restored(from defaults: UserDefaults = .standard) -> CompressionQuality {
+        guard let raw = defaults.string(forKey: defaultsKey) else { return .balanced }
+        if raw == "small" { return .balanced }
+        return CompressionQuality(rawValue: raw) ?? .balanced
+    }
+
+    func persist(to defaults: UserDefaults = .standard) {
+        defaults.set(rawValue, forKey: Self.defaultsKey)
     }
 }
 
@@ -193,7 +213,7 @@ enum VideoCompressionService {
             bitsPerPixel *= 1.6
         }
         let bitrate = Int(pixels * fps * bitsPerPixel)
-        return min(max(bitrate, 400_000), 40_000_000)
+        return min(max(bitrate, 400_000), quality.maxVideoBitrate)
     }
 
     static func shouldCompressAudio(formatID: AudioFormatID?, estimatedBitrate: Double?) -> Bool {

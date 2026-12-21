@@ -61,7 +61,7 @@ If Files fails, the Files tab shows a copyable error and a debug log. Copy that 
 
 ## Compression choices
 
-- Quality: High, Balanced, or Small. These change the HEVC bitrate.
+- Quality: Higher, High, or Balanced. These change the HEVC bitrate. Higher uses a higher bitrate and a higher bitrate cap than High. The last quality the user picks is restored the next time compression is opened.
 - Size: Original, 1080p, 720p, or 480p. The long side is limited to that size, and a smaller original is not enlarged.
 - Before compression starts, the screen shows an estimate of the result size and savings from the original bitrate, frames per second, video length, and the chosen quality, size, and audio settings. The estimate updates when those choices change. Metadata is read without downloading a full iCloud original when the file is already local. If some figures are unknown until the file is local, the screen says so and still shows the best estimate it can.
 - After compression, the app shows the original size and the compressed size, plus the original video codec and bitrate, the target video bitrate, and an estimated video savings. Audio shows the same codec, bitrate, target, and savings figures.
