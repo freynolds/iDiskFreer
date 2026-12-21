@@ -17,6 +17,7 @@ final class CompressionBackgroundService: @unchecked Sendable {
     private var finishedSuccess: Bool?
     private var cancelFlag = CompressionCancelFlag()
     private var lastProgress = CompressionProgress.checkingSpace()
+    private var currentTitle = "Compressing video"
 
     private init() {}
 
@@ -33,10 +34,11 @@ final class CompressionBackgroundService: @unchecked Sendable {
         }
     }
 
-    func beginJob() -> CompressionCancelFlag {
+    func beginJob(title: String = "Compressing video") -> CompressionCancelFlag {
         lock.lock()
         cancelFlag = CompressionCancelFlag()
         lastProgress = .checkingSpace()
+        currentTitle = title
         finishedSuccess = nil
         lock.unlock()
         return cancelFlag
@@ -71,11 +73,12 @@ final class CompressionBackgroundService: @unchecked Sendable {
         lock.lock()
         lastProgress = progress
         let task = currentTask
+        let title = currentTitle
         lock.unlock()
         guard let task else { return }
         task.progress.totalUnitCount = 100
         task.progress.completedUnitCount = Int64(progress.percent)
-        task.updateTitle("Compressing video", subtitle: progress.message)
+        task.updateTitle(title, subtitle: progress.message)
     }
 
     func finish(success: Bool) {
@@ -115,12 +118,13 @@ final class CompressionBackgroundService: @unchecked Sendable {
         currentTask = continued
         let flag = cancelFlag
         let progress = lastProgress
+        let title = currentTitle
         let alreadyFinished = finishedSuccess
         lock.unlock()
 
         continued.progress.totalUnitCount = 100
         continued.progress.completedUnitCount = Int64(progress.percent)
-        continued.updateTitle("Compressing video", subtitle: progress.message)
+        continued.updateTitle(title, subtitle: progress.message)
         continued.expirationHandler = { [weak self] in
             flag.cancel()
             AppLog.nonisolatedInfo("continued processing expired or cancelled")

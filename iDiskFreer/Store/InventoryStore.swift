@@ -328,16 +328,17 @@ final class InventoryStore {
         stayOnCompressionScreen = true
         UIApplication.shared.isIdleTimerDisabled = true
 
-        let cancelFlag = CompressionBackgroundService.shared.beginJob()
-        CompressionLiveActivityService.start(videoName: item.name, progress: .checkingSpace())
+        let cancelFlag = CompressionBackgroundService.shared.beginJob(title: item.name)
         let background = await CompressionBackgroundService.shared.submitContinuedProcessing(
-            title: "Compressing video",
+            title: item.name,
             subtitle: "Starting…"
         )
         switch background {
         case .continuedProcessing:
-            compressionBackgroundNote = "If you leave the app, iOS may keep this compression running and show progress in a Live Activity. The system can still stop it."
+            await CompressionLiveActivityService.endExisting()
+            compressionBackgroundNote = "If you leave the app, iOS may keep this compression running and show progress on the system compression card. The system can still stop it."
         case .foregroundOnly(let message):
+            CompressionLiveActivityService.start(videoName: item.name, progress: compressionProgress)
             compressionBackgroundNote = message
         }
 

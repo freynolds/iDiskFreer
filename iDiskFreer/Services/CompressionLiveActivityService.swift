@@ -9,6 +9,19 @@ enum CompressionLiveActivityService {
         ActivityAuthorizationInfo().areActivitiesEnabled
     }
 
+    static func endExisting() async {
+        clearStoredActivity()
+        for current in Activity<CompressionActivityAttributes>.activities {
+            await current.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
+    private static func clearStoredActivity() {
+        lock.lock()
+        activity = nil
+        lock.unlock()
+    }
+
     static func start(videoName: String, progress: CompressionProgress) {
         end()
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {

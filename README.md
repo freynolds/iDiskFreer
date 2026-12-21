@@ -13,7 +13,7 @@ iDiskFreer is a native iPhone and iPad app that helps you see where storage is g
 - Selects one or more items and deletes them after confirmation.
 - Compresses Photos videos and videos in the chosen Files folder. The user picks quality, output size, and audio handling, then can save a smaller copy or confirm replacing the original.
 - Before compression downloads a video, the app checks free space for the original and the compressed copy. If space is too tight, it asks the user to remove items and does not start the download.
-- While compressing, the screen stays up and shows download or open progress in megabytes and percent, then encoding steps with a percent. A queue runs one compression at a time. iOS may continue a user-started compression in the background and show a Live Activity, but it can still stop the job.
+- While compressing, the screen stays up and shows download or open progress in megabytes and percent, then encoding steps with a percent. A queue runs one compression at a time. iOS may continue a user-started compression in the background and show one system progress card, but it can still stop the job.
 - Shows the app cache size and can clear temporary preview files.
 
 Photos deletions go to Recently Deleted. iOS does not let a third-party app empty Recently Deleted, so the space is fully freed only after that album is emptied.
@@ -71,7 +71,7 @@ If Files fails, the Files tab shows a copyable error and a debug log. Copy that 
 - Compression first checks free space. For a Photos video or a file that is not already on the iPhone, it reserves the original size for the download, the original size again for the compressed copy, and a margin of at least 200 MB. For a file already on the iPhone, it reserves the compressed-copy size and that margin. If free space is below that total, compression does not start and the user is told to remove items from the phone.
 - During download or open, the screen shows megabytes transferred and the total percent. Photos downloads use the original resource writer and the growing local file size so the percent can move. iCloud Drive downloads use the ubiquitous percent-downloaded metadata when it is available. During encoding, it shows the current step and that step’s percent.
 - The compression screen stays in front, and the idle timer is turned off, so the work can finish while the user stays in the app. Compressions started while another is running wait in an on-device queue.
-- iOS 27 can continue a user-started compression after the app is backgrounded through a continued processing task, and it can show progress in a Live Activity. That background run is not guaranteed: the system can expire it, and closing the app from the app switcher cancels it. A Live Activity only displays progress; it does not keep compression running by itself.
+- iOS 27 can continue a user-started compression after the app is backgrounded through a continued processing task. That task shows one system progress card with the current download or encode text, a progress bar, and a stop control. That background run is not guaranteed: the system can expire it, and closing the app from the app switcher cancels it. The app does not also start its own Live Activity while that system card is available. If background continuation is not granted, the app can still show its own Live Activity for progress.
 
 ## Requirements
 
@@ -119,7 +119,7 @@ The unit tests cover sorting, filtering, and size summaries. They do not need Ph
 ## Project layout
 
 - `iDiskFreer/` — SwiftUI app, PhotoKit inventory, Files-folder inventory
-- `iDiskFreerWidgets/` — Live Activity for compression progress
+- `iDiskFreerWidgets/` — fallback Live Activity used only when the system continued-processing card is not available
 - `iDiskFreerTests/` — sort and filter tests
 - `project.yml` — XcodeGen spec used to generate `iDiskFreer.xcodeproj`
 

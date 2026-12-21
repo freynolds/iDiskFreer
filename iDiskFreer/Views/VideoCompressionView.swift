@@ -221,7 +221,7 @@ struct CompressionStayOnScreenView: View {
                 .font(.body)
             Text("Stay on this screen so compression can finish.")
                 .font(.headline)
-            Text("Leaving iDiskFreer can pause the work. iOS may keep a user-started compression running in the background and show a Live Activity, but it can also stop the job. Closing the app from the app switcher cancels it.")
+            Text("Leaving iDiskFreer can pause the work. iOS may keep a user-started compression running in the background and show one system progress card, but it can also stop the job. Closing the app from the app switcher cancels it.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             if let note = store.compressionBackgroundNote {
