@@ -89,7 +89,8 @@ struct InventoryQueryTests {
         bytes: Int64?,
         createdAt: Date? = nil,
         path: String? = nil,
-        cloudAvailability: CloudAvailability = .unknown
+        cloudAvailability: CloudAvailability = .unknown,
+        recordingDevice: String? = nil
     ) -> InventoryItem {
         InventoryItem(
             id: name,
@@ -106,7 +107,8 @@ struct InventoryQueryTests {
             cloudAvailability: cloudAvailability,
             relativePath: path,
             photoLocalIdentifier: nil,
-            fileURLString: nil
+            fileURLString: nil,
+            recordingDevice: recordingDevice
         )
     }
 
@@ -243,6 +245,50 @@ struct InventoryQueryTests {
             timestamp: now
         )
         #expect(VideoCompressionService.iso6709String(for: location) == "-34.6037-058.3816+025.000/")
+    }
+
+    @Test func recordingDeviceFilterKeepsMatchingItems() {
+        let items = [
+            sample(name: "phone", bytes: 10, recordingDevice: "Apple iPhone 15"),
+            sample(name: "camera", bytes: 20, recordingDevice: "Canon EOS R5"),
+            sample(name: "unknown", bytes: 5),
+        ]
+        var query = InventoryQuery()
+        query.recordingDevice = "Apple iPhone 15"
+        #expect(query.apply(to: items, now: now).map(\.name) == ["phone"])
+
+        query.recordingDevice = InventorySummaries.unknownRecordingDevice
+        #expect(query.apply(to: items, now: now).map(\.name) == ["unknown"])
+    }
+
+    @Test func topRecordingDevicesRanksByKnownSize() {
+        let items = [
+            sample(name: "a", bytes: 10, recordingDevice: "Apple iPhone 15"),
+            sample(name: "b", bytes: 40, recordingDevice: "Apple iPhone 15"),
+            sample(name: "c", bytes: 30, recordingDevice: "Canon EOS R5"),
+            sample(name: "d", bytes: 5, recordingDevice: "GoPro HERO12"),
+            sample(name: "e", bytes: 4, recordingDevice: "Sony A7 IV"),
+            sample(name: "f", bytes: 3, recordingDevice: "Fujifilm X-T5"),
+            sample(name: "g", bytes: 2, recordingDevice: "Nikon Z8"),
+            sample(name: "h", bytes: 100),
+        ]
+        let top = InventorySummaries.topRecordingDevices(of: items, limit: 5)
+        #expect(top.map(\.name) == [
+            "Apple iPhone 15",
+            "Canon EOS R5",
+            "GoPro HERO12",
+            "Sony A7 IV",
+            "Fujifilm X-T5",
+        ])
+        #expect(top[0].knownByteCount == 50)
+        #expect(top[0].itemCount == 2)
+    }
+
+    @Test func recordingDeviceLabelPrefersModelWhenItAlreadyIncludesMake() {
+        #expect(RecordingDeviceService.label(make: "Apple", model: "iPhone 15 Pro") == "Apple iPhone 15 Pro")
+        #expect(RecordingDeviceService.label(make: "Apple", model: "Apple iPhone 15 Pro") == "Apple iPhone 15 Pro")
+        #expect(RecordingDeviceService.label(make: nil, model: "iPhone 15") == "iPhone 15")
+        #expect(RecordingDeviceService.label(make: "  ", model: nil) == nil)
     }
 
     @Test func fileURLPreservesQuotesColonsAccentsAndTrailingSpaces() {

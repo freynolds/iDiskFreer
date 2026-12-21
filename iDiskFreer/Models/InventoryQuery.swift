@@ -67,6 +67,7 @@ struct InventoryQuery: Equatable, Sendable {
     var dateWindow: DateWindow = .any
     var sort: InventorySort = .largest
     var includeUnknownSize: Bool = true
+    var recordingDevice: String?
 
     func apply(to items: [InventoryItem], now: Date = .now) -> [InventoryItem] {
         let filtered = items.filter { item in
@@ -74,6 +75,7 @@ struct InventoryQuery: Equatable, Sendable {
                 && matchesKind(item)
                 && matchesSize(item)
                 && matchesDate(item, now: now)
+                && matchesRecordingDevice(item)
         }
         return sortItems(filtered)
     }
@@ -83,6 +85,7 @@ struct InventoryQuery: Equatable, Sendable {
         guard !query.isEmpty else { return true }
         if item.name.localizedCaseInsensitiveContains(query) { return true }
         if let path = item.relativePath, path.localizedCaseInsensitiveContains(query) { return true }
+        if item.recordingDeviceLabel.localizedCaseInsensitiveContains(query) { return true }
         return item.kind.title.localizedCaseInsensitiveContains(query)
     }
 
@@ -95,6 +98,11 @@ struct InventoryQuery: Equatable, Sendable {
             return includeUnknownSize && minimumSize == .any
         }
         return byteCount >= minimumSize.rawValue
+    }
+
+    private func matchesRecordingDevice(_ item: InventoryItem) -> Bool {
+        guard let recordingDevice else { return true }
+        return item.recordingDeviceLabel == recordingDevice
     }
 
     private func matchesDate(_ item: InventoryItem, now: Date) -> Bool {
@@ -158,7 +166,51 @@ struct KindBreakdown: Identifiable, Sendable {
     let unknownSizeCount: Int
 }
 
+struct RecordingDeviceBreakdown: Identifiable, Sendable {
+    var id: String { name }
+    let name: String
+    let itemCount: Int
+    let knownByteCount: Int64
+}
+
 enum InventorySummaries {
+    static let unknownRecordingDevice = "Unknown device"
+
+    static func recordingDeviceLabel(for item: InventoryItem) -> String {
+        item.recordingDeviceLabel
+    }
+
+    static func recordingDevices(of items: [InventoryItem]) -> [String] {
+        let names = Set(items.map(\.recordingDeviceLabel))
+        return names.sorted { lhs, rhs in
+            if lhs == unknownRecordingDevice { return false }
+            if rhs == unknownRecordingDevice { return true }
+            return lhs.localizedStandardCompare(rhs) == .orderedAscending
+        }
+    }
+
+    static func topRecordingDevices(of items: [InventoryItem], limit: Int = 5) -> [RecordingDeviceBreakdown] {
+        let known = items.filter { $0.recordingDeviceLabel != unknownRecordingDevice }
+        let grouped = Dictionary(grouping: known, by: \.recordingDeviceLabel)
+        return grouped.map { name, groupedItems in
+            RecordingDeviceBreakdown(
+                name: name,
+                itemCount: groupedItems.count,
+                knownByteCount: knownByteCount(of: groupedItems)
+            )
+        }
+        .sorted { lhs, rhs in
+            if lhs.knownByteCount != rhs.knownByteCount {
+                return lhs.knownByteCount > rhs.knownByteCount
+            }
+            if lhs.itemCount != rhs.itemCount {
+                return lhs.itemCount > rhs.itemCount
+            }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+        .prefix(limit)
+        .map { $0 }
+    }
     static func knownByteCount(of items: [InventoryItem]) -> Int64 {
         items.reduce(into: Int64(0)) { total, item in
             total += item.byteCount ?? 0

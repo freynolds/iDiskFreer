@@ -57,6 +57,32 @@ struct OverviewView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("Top recording devices") {
+                    let topDevices = InventorySummaries.topRecordingDevices(of: store.allItems)
+                    if store.isReadingPhotoDevices {
+                        Text("Reading Photos recording devices… \(store.photoDeviceProgressCompleted) of \(store.photoDeviceProgressTotal).")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if topDevices.isEmpty {
+                        Text("Recording devices appear after Photos or Files items include camera make and model. iCloud-only items stay unknown until they are on this iPhone.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(topDevices) { row in
+                            HStack {
+                                Text(row.name)
+                                Spacer()
+                                VStack(alignment: .trailing) {
+                                    Text(ByteFormatting.string(for: row.knownByteCount))
+                                    Text("\(row.itemCount) items")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Section("Where the most space is") {
                     let breakdown = InventorySummaries.breakdown(of: store.allItems)
                     if breakdown.isEmpty {

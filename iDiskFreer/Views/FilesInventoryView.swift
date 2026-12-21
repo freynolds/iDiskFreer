@@ -40,7 +40,8 @@ struct FilesInventoryView: View {
                     Section {
                         InventoryFilterBar(
                             query: $store.filesQuery,
-                            availableKinds: fileKinds
+                            availableKinds: fileKinds,
+                            availableDevices: InventorySummaries.recordingDevices(of: store.fileItems)
                         )
                     }
 

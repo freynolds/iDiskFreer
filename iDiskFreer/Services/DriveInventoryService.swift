@@ -360,11 +360,13 @@ enum DriveInventoryService {
         values: URLResourceValues?
     ) -> InventoryItem {
         let displayName = values?.name ?? fileURL.lastPathComponent
+        let kind = FileKindClassifier.kind(for: fileURL, contentType: values?.contentType)
+        let availability = cloudAvailability(from: values, fileURL: fileURL)
         return InventoryItem(
             id: "file:\(relativePath)",
             source: .files,
             name: displayName,
-            kind: FileKindClassifier.kind(for: fileURL, contentType: values?.contentType),
+            kind: kind,
             byteCount: byteCount(from: values),
             createdAt: values?.creationDate,
             modifiedAt: values?.contentModificationDate,
@@ -372,11 +374,22 @@ enum DriveInventoryService {
             pixelWidth: nil,
             pixelHeight: nil,
             isFavorite: false,
-            cloudAvailability: cloudAvailability(from: values, fileURL: fileURL),
+            cloudAvailability: availability,
             relativePath: relativePath,
             photoLocalIdentifier: nil,
-            fileURLString: fileURL.absoluteString
+            fileURLString: fileURL.absoluteString,
+            recordingDevice: recordingDevice(fileURL: fileURL, kind: kind, cloudAvailability: availability)
         )
+    }
+
+    private static func recordingDevice(
+        fileURL: URL,
+        kind: InventoryKind,
+        cloudAvailability: CloudAvailability
+    ) -> String? {
+        guard cloudAvailability == .local else { return nil }
+        guard kind == .imageFile || kind == .videoFile else { return nil }
+        return RecordingDeviceService.fromFile(url: fileURL, kind: kind)
     }
 
     private static func byteCount(from values: URLResourceValues?) -> Int64? {

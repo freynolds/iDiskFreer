@@ -2,6 +2,7 @@ import SwiftUI
 
 struct VideoCompressionView: View {
     let item: InventoryItem
+    var onReplaceSucceeded: (() -> Void)?
     @Environment(InventoryStore.self) private var store
 
     @State private var settings = CompressionSettings()
@@ -10,7 +11,7 @@ struct VideoCompressionView: View {
     @State private var status = "The original is not downloaded until compression starts."
     @State private var result: CompressionResult?
     @State private var errorMessage: String?
-    @State private var confirmReplace = false
+    @State private var showReview = false
     @State private var codecName = VideoCompressionService.preferredCodec().name
     @State private var metadata: CompressionSourceMetadata?
     @State private var isLoadingMetadata = true
@@ -87,35 +88,34 @@ struct VideoCompressionView: View {
             }
 
             if result != nil {
-                Button("Save smaller copy") {
-                    Task { await saveCopy() }
+                Button("Review compressed video") {
+                    openReview()
                 }
-                .disabled(store.isSavingCompression)
-                Button("Replace original", role: .destructive) {
-                    confirmReplace = true
-                }
-                .disabled(store.isSavingCompression)
+                .buttonStyle(.borderedProminent)
             }
 
             if let errorMessage {
                 CopyableErrorView(title: "Compression failed", message: errorMessage)
             }
-            if let error = store.compressionError {
-                CopyableErrorView(title: "Save failed", message: error)
-            }
         }
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground))
-        .confirmationDialog(
-            "Replace the original with the compressed video?",
-            isPresented: $confirmReplace,
-            titleVisibility: .visible
-        ) {
-            Button("Replace original", role: .destructive) {
-                Task { await replaceOriginal() }
+        .fullScreenCover(isPresented: $showReview) {
+            if let result {
+                CompressionReviewView(
+                    item: item,
+                    result: result,
+                    onReplaceSucceeded: {
+                        showReview = false
+                        onReplaceSucceeded?()
+                    },
+                    onDiscard: {
+                        self.result = nil
+                        status = "Discarded the compressed video. The original was kept."
+                    }
+                )
+                .environment(store)
             }
-        } message: {
-            Text(replaceMessage)
         }
         .task {
             codecName = VideoCompressionService.preferredCodec().name
@@ -164,18 +164,12 @@ struct VideoCompressionView: View {
         }
     }
 
-    private var replaceMessage: String {
-        if item.source == .photos {
-            return "The compressed video replaces this Photos item. The original is not kept. Photos may still hold earlier versions until the library updates."
-        }
-        return "The compressed video replaces the file in the chosen folder. The original file is removed."
-    }
-
     private func compress() async {
         store.stopPreviewPlayback()
         isCompressing = true
         errorMessage = nil
         result = nil
+        showReview = false
         progress = .checkingSpace()
         status = progress.message
         do {
@@ -188,6 +182,7 @@ struct VideoCompressionView: View {
             result = compressed
             status = "Compression finished."
             store.refreshCacheSize()
+            openReview()
         } catch {
             errorMessage = ErrorText.detailed(error, context: "Compression failed")
             store.log.error(error, context: "Compression failed")
@@ -195,17 +190,9 @@ struct VideoCompressionView: View {
         isCompressing = false
     }
 
-    private func saveCopy() async {
-        guard let result else { return }
-        await store.saveCompressedCopy(of: item, result: result)
-        if store.compressionError == nil {
-            status = "Saved a smaller copy. The original was kept."
-        }
-    }
-
-    private func replaceOriginal() async {
-        guard let result else { return }
-        await store.replaceOriginal(item, with: result)
+    private func openReview() {
+        store.stopPreviewPlayback()
+        showReview = true
     }
 }
 

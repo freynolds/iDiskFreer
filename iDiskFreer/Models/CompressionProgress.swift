@@ -108,6 +108,42 @@ struct CompressionProgress: Sendable, Equatable {
     }
 }
 
+struct CompressionSaveProgress: Sendable, Equatable {
+    var fraction: Double
+    var message: String
+    var completedBytes: Int64?
+    var totalBytes: Int64?
+
+    var percent: Int {
+        Int((min(max(fraction, 0), 1) * 100).rounded())
+    }
+
+    static func step(_ message: String, fraction: Double) -> CompressionSaveProgress {
+        CompressionSaveProgress(
+            fraction: fraction,
+            message: message,
+            completedBytes: nil,
+            totalBytes: nil
+        )
+    }
+
+    static func bytes(_ verb: String, copied: Int64, total: Int64, fraction: Double) -> CompressionSaveProgress {
+        let percent = Int((min(max(fraction, 0), 1) * 100).rounded())
+        let message: String
+        if total > 0 {
+            message = "\(verb) \(CompressionProgress.megabytes(copied)) of \(CompressionProgress.megabytes(total)) (\(percent)%)"
+        } else {
+            message = "\(verb) \(CompressionProgress.megabytes(copied)) (\(percent)%)"
+        }
+        return CompressionSaveProgress(
+            fraction: fraction,
+            message: message,
+            completedBytes: copied,
+            totalBytes: total > 0 ? total : nil
+        )
+    }
+}
+
 enum CompressionSpaceCheck {
     static let safetyMarginBytes: Int64 = 200_000_000
     static let unknownOriginalFallbackBytes: Int64 = 1_073_741_824

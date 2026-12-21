@@ -88,7 +88,8 @@ enum PhotosInventoryService {
             cloudAvailability: .unknown,
             relativePath: nil,
             photoLocalIdentifier: asset.localIdentifier,
-            fileURLString: nil
+            fileURLString: nil,
+            recordingDevice: nil
         )
     }
 

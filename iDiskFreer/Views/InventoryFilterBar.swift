@@ -3,6 +3,7 @@ import SwiftUI
 struct InventoryFilterBar: View {
     @Binding var query: InventoryQuery
     let availableKinds: [InventoryKind]
+    var availableDevices: [String] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -21,6 +22,13 @@ struct InventoryFilterBar: View {
             Picker("Date", selection: $query.dateWindow) {
                 ForEach(DateWindow.allCases) { window in
                     Text(window.title).tag(window)
+                }
+            }
+
+            Picker("Recording device", selection: recordingDeviceSelection) {
+                Text("All devices").tag(Optional<String>.none)
+                ForEach(availableDevices, id: \.self) { device in
+                    Text(device).tag(Optional(device))
                 }
             }
 
@@ -48,6 +56,13 @@ struct InventoryFilterBar: View {
             }
         }
         .pickerStyle(.menu)
+    }
+
+    private var recordingDeviceSelection: Binding<String?> {
+        Binding(
+            get: { query.recordingDevice },
+            set: { query.recordingDevice = $0 }
+        )
     }
 }
 

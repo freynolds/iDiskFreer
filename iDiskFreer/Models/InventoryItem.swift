@@ -103,6 +103,7 @@ struct InventoryItem: Identifiable, Hashable, Sendable {
     let relativePath: String?
     let photoLocalIdentifier: String?
     let fileURLString: String?
+    let recordingDevice: String?
 
     var sortDate: Date {
         modifiedAt ?? createdAt ?? .distantPast
@@ -121,6 +122,32 @@ struct InventoryItem: Identifiable, Hashable, Sendable {
             return nil
         }
         return "\(pixelWidth) × \(pixelHeight)"
+    }
+
+    var recordingDeviceLabel: String {
+        let trimmed = recordingDevice?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? InventorySummaries.unknownRecordingDevice : trimmed
+    }
+
+    func withRecordingDevice(_ device: String?) -> InventoryItem {
+        InventoryItem(
+            id: id,
+            source: source,
+            name: name,
+            kind: kind,
+            byteCount: byteCount,
+            createdAt: createdAt,
+            modifiedAt: modifiedAt,
+            duration: duration,
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight,
+            isFavorite: isFavorite,
+            cloudAvailability: cloudAvailability,
+            relativePath: relativePath,
+            photoLocalIdentifier: photoLocalIdentifier,
+            fileURLString: fileURLString,
+            recordingDevice: device
+        )
     }
 }
 

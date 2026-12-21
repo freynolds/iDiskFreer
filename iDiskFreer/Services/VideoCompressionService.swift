@@ -90,6 +90,7 @@ struct VideoCodecChoice: Sendable, Equatable {
 
 struct CompressionResult: Sendable {
     let outputURL: URL
+    let originalURL: URL?
     let originalByteCount: Int64
     let compressedByteCount: Int64
     let codecName: String
@@ -280,6 +281,7 @@ enum VideoCompressionService {
         outputURL: URL,
         cancelFlag: CompressionCancelFlag,
         photoLocalIdentifier: String? = nil,
+        originalURL: URL? = nil,
         progress: @escaping @Sendable (CompressionProgress) -> Void
     ) async throws -> CompressionResult {
         let box = AssetBox(asset)
@@ -291,6 +293,7 @@ enum VideoCompressionService {
                 outputURL: outputURL,
                 cancelFlag: cancelFlag,
                 photoLocalIdentifier: photoLocalIdentifier,
+                originalURL: originalURL ?? (box.asset as? AVURLAsset)?.url,
                 progress: progress
             )
         }.value
@@ -317,7 +320,7 @@ enum VideoCompressionService {
         expectedBytes: Int64?,
         cancelFlag: CompressionCancelFlag,
         progress: @escaping @Sendable (CompressionProgress) -> Void
-    ) async throws -> AVAsset {
+    ) async throws -> (asset: AVAsset, sourceURL: URL?) {
         let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
         guard let asset = fetch.firstObject else {
             throw VideoCompressionError.sourceUnavailable
@@ -337,18 +340,19 @@ enum VideoCompressionService {
                     progress: progress
                 )
                 progress(.transfer(phase: .downloading, completedBytes: totalBytes, totalBytes: totalBytes, fraction: 1))
-                return AVURLAsset(url: fileURL)
+                return (AVURLAsset(url: fileURL), fileURL)
             } catch {
                 AppLog.nonisolatedInfo("photo resource download fell back to AVAsset request \(error.localizedDescription)")
             }
         }
 
-        return try await requestPhotoAVAsset(
+        let avAsset = try await requestPhotoAVAsset(
             asset,
             totalBytes: totalBytes,
             cancelFlag: cancelFlag,
             progress: progress
         )
+        return (avAsset, (avAsset as? AVURLAsset)?.url)
     }
 
     static func prepareFileForCompression(
@@ -387,7 +391,12 @@ enum VideoCompressionService {
         return fileURL
     }
 
-    static func savePhotoCopy(from url: URL, photoLocalIdentifier: String? = nil) async throws {
+    static func savePhotoCopy(
+        from url: URL,
+        photoLocalIdentifier: String? = nil,
+        progress: (@Sendable (CompressionSaveProgress) -> Void)? = nil
+    ) async throws {
+        progress?(.step("Saving the compressed copy to Photos…", fraction: 0.15))
         let capture = photoLocalIdentifier.flatMap(photoCaptureMetadata(for:))
         var placeholder: PHObjectPlaceholder?
         try await PHPhotoLibrary.shared().performChanges {
@@ -397,44 +406,66 @@ enum VideoCompressionService {
             request.location = capture?.location
             placeholder = request.placeholderForCreatedAsset
         }
+        progress?(.step("Keeping the original date and location…", fraction: 0.75))
         if let identifier = placeholder?.localIdentifier {
             try await applyPhotoCaptureMetadata(localIdentifier: identifier, capture: capture)
         }
+        progress?(.step("Saved the compressed copy.", fraction: 1))
     }
 
-    static func replacePhoto(localIdentifier: String, compressedURL: URL) async throws {
+    static func replacePhoto(
+        localIdentifier: String,
+        compressedURL: URL,
+        progress: (@Sendable (CompressionSaveProgress) -> Void)? = nil
+    ) async throws {
+        progress?(.step("Preparing to replace the Photos video…", fraction: 0.05))
         let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
         guard let asset = fetch.firstObject else {
             throw VideoCompressionError.sourceUnavailable
         }
         let capture = PhotoCaptureMetadata(creationDate: asset.creationDate, location: asset.location)
         guard asset.canPerform(.content) else {
-            try await savePhotoCopy(from: compressedURL, photoLocalIdentifier: localIdentifier)
+            try await savePhotoCopy(from: compressedURL, photoLocalIdentifier: localIdentifier, progress: progress)
+            progress?(.step("Removing the original Photos item…", fraction: 0.85))
             try await PhotosInventoryService.deleteAssets(localIdentifiers: [localIdentifier])
+            progress?(.step("Replaced the original.", fraction: 1))
             return
         }
 
+        progress?(.step("Opening the Photos video for editing…", fraction: 0.15))
         let input = try await requestEditingInput(for: asset)
         let output = PHContentEditingOutput(contentEditingInput: input)
         if FileManager.default.fileExists(atPath: output.renderedContentURL.path) {
             try FileManager.default.removeItem(at: output.renderedContentURL)
         }
-        try FileManager.default.copyItem(at: compressedURL, to: output.renderedContentURL)
+        progress?(.step("Copying the compressed video…", fraction: 0.25))
+        try await copyFile(from: compressedURL, to: output.renderedContentURL) { copied, total in
+            let fraction = total > 0 ? 0.25 + (0.45 * Double(copied) / Double(total)) : 0.4
+            progress?(.bytes("Copying the compressed video", copied: copied, total: total, fraction: fraction))
+        }
         output.adjustmentData = PHAdjustmentData(
             formatIdentifier: "com.freynolds.iDiskFreer.compress",
             formatVersion: "1",
             data: Data("hevc".utf8)
         )
+        progress?(.step("Writing the replacement into Photos…", fraction: 0.75))
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetChangeRequest(for: asset)
             request.contentEditingOutput = output
             request.creationDate = capture.creationDate
             request.location = capture.location
         }
+        progress?(.step("Keeping the original date and location…", fraction: 0.9))
         try await applyPhotoCaptureMetadata(localIdentifier: localIdentifier, capture: capture)
+        progress?(.step("Replaced the original.", fraction: 1))
     }
 
-    static func saveFileCopy(folderURL: URL, relativePath: String, compressedURL: URL) throws -> String {
+    static func saveFileCopy(
+        folderURL: URL,
+        relativePath: String,
+        compressedURL: URL,
+        progress: (@Sendable (CompressionSaveProgress) -> Void)? = nil
+    ) throws -> String {
         let original = DriveInventoryService.fileURL(folderURL: folderURL, relativePath: relativePath)
         let directory = original.deletingLastPathComponent()
         let stem = original.deletingPathExtension().lastPathComponent
@@ -446,25 +477,85 @@ enum VideoCompressionService {
         }
         let destination = directory.appendingPathComponent(candidate)
         let originalDates = fileDates(at: original)
+        progress?(.step("Saving the compressed copy…", fraction: 0.05))
         try coordinatedWrite(to: destination) { url in
-            try FileManager.default.copyItem(at: compressedURL, to: url)
+            try copyFileSynchronously(from: compressedURL, to: url) { copied, total in
+                let fraction = total > 0 ? Double(copied) / Double(total) : 0
+                progress?(.bytes("Saving the compressed copy", copied: copied, total: total, fraction: fraction))
+            }
             applyFileDates(originalDates, to: url)
         }
+        progress?(.step("Saved the compressed copy.", fraction: 1))
         let parent = (relativePath as NSString).deletingLastPathComponent
         return parent.isEmpty ? candidate : "\(parent)/\(candidate)"
     }
 
-    static func replaceFile(folderURL: URL, relativePath: String, compressedURL: URL) throws {
+    static func replaceFile(
+        folderURL: URL,
+        relativePath: String,
+        compressedURL: URL,
+        progress: (@Sendable (CompressionSaveProgress) -> Void)? = nil
+    ) throws {
         let destination = DriveInventoryService.fileURL(folderURL: folderURL, relativePath: relativePath)
         let originalDates = fileDates(at: destination)
+        progress?(.step("Replacing the original file…", fraction: 0.05))
         try coordinatedWrite(to: destination) { url in
+            let temporary = url.deletingLastPathComponent()
+                .appendingPathComponent(".\(url.lastPathComponent).idiskfreer-replace")
+            if FileManager.default.fileExists(atPath: temporary.path) {
+                try FileManager.default.removeItem(at: temporary)
+            }
+            try copyFileSynchronously(from: compressedURL, to: temporary) { copied, total in
+                let fraction = total > 0 ? Double(copied) / Double(total) * 0.9 : 0
+                progress?(.bytes("Replacing the original file", copied: copied, total: total, fraction: fraction))
+            }
             if FileManager.default.fileExists(atPath: url.path) {
-                _ = try FileManager.default.replaceItemAt(url, withItemAt: compressedURL)
+                _ = try FileManager.default.replaceItemAt(url, withItemAt: temporary)
             } else {
-                try FileManager.default.copyItem(at: compressedURL, to: url)
+                try FileManager.default.moveItem(at: temporary, to: url)
             }
             applyFileDates(originalDates, to: url)
         }
+        progress?(.step("Replaced the original.", fraction: 1))
+    }
+
+    static func copyFile(
+        from source: URL,
+        to destination: URL,
+        progress: @escaping @Sendable (Int64, Int64) -> Void
+    ) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            try copyFileSynchronously(from: source, to: destination, progress: progress)
+        }.value
+    }
+
+    static func copyFileSynchronously(
+        from source: URL,
+        to destination: URL,
+        progress: @escaping @Sendable (Int64, Int64) -> Void
+    ) throws {
+        let total = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        FileManager.default.createFile(atPath: destination.path, contents: nil)
+        let reader = try FileHandle(forReadingFrom: source)
+        let writer = try FileHandle(forWritingTo: destination)
+        defer {
+            try? reader.close()
+            try? writer.close()
+        }
+        var copied: Int64 = 0
+        progress(0, total)
+        while true {
+            let chunk = try reader.read(upToCount: 1_048_576) ?? Data()
+            if chunk.isEmpty { break }
+            try writer.write(contentsOf: chunk)
+            copied += Int64(chunk.count)
+            progress(copied, max(total, copied))
+        }
+        try writer.synchronize()
+        progress(max(copied, total), max(total, copied))
     }
 
     private static func compressSynchronously(
@@ -474,6 +565,7 @@ enum VideoCompressionService {
         outputURL: URL,
         cancelFlag: CompressionCancelFlag,
         photoLocalIdentifier: String?,
+        originalURL: URL?,
         progress: @escaping @Sendable (CompressionProgress) -> Void
     ) throws -> CompressionResult {
         let stepCount = 5
@@ -774,6 +866,7 @@ enum VideoCompressionService {
         )
         return CompressionResult(
             outputURL: outputURL,
+            originalURL: originalURL ?? (asset as? AVURLAsset)?.url,
             originalByteCount: originalByteCount,
             compressedByteCount: compressedSize,
             codecName: codec.name,

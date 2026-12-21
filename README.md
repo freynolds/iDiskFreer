@@ -7,11 +7,11 @@ iDiskFreer is a native iPhone and iPad app that helps you see where storage is g
 - Asks for Photos access and inventories the photos and videos the system allows the app to see.
 - Lets you choose a folder in Files, then inventories that folder and its subfolders.
 - Shows device capacity and free space for the iPhone itself.
-- Sorts and filters by size, type, date, and name.
-- Summarizes known size by type and lists the largest items.
+- Sorts and filters by size, type, date, name, and recording device.
+- Summarizes known size by type, lists the largest items, and lists the top 5 recording devices.
 - Opens a low-quality preview of a photo or video without asking Photos for the original file.
 - Selects one or more items and deletes them after confirmation.
-- Compresses Photos videos and videos in the chosen Files folder. The user picks quality, output size, and audio handling, then can save a smaller copy or confirm replacing the original. Selecting Compress pauses and stops any preview playback the app owns before compression starts.
+- Compresses Photos videos and videos in the chosen Files folder. The user picks quality, output size, and audio handling. After compression finishes, a review screen plays the original and the compressed result together. The user can replace the video, save both, or discard the compressed result. Selecting Compress, and opening that review screen, pauses and stops any preview playback the app owns.
 - Before compression downloads a video, the app checks free space for the original and the compressed copy. If space is too tight, it asks the user to remove items and does not start the download.
 - While compressing, the screen stays up and shows download or open progress in megabytes and percent, then encoding steps with a percent. A queue runs one compression at a time. iOS may continue a user-started compression in the background and show one system progress card, but it can still stop the job.
 - Shows the app cache size and can clear temporary preview files.
@@ -66,9 +66,12 @@ If Files fails, the Files tab shows a copyable error and a debug log. Copy that 
 - Before compression starts, the screen shows an estimate of the result size and savings from the original bitrate, frames per second, video length, and the chosen quality, size, and audio settings. The estimate updates when those choices change. Metadata is read without downloading a full iCloud original when the file is already local. If some figures are unknown until the file is local, the screen says so and still shows the best estimate it can.
 - After compression, the app shows the original size and the compressed size, plus the original video codec and bitrate, the target video bitrate, and an estimated video savings. Audio shows the same codec, bitrate, target, and savings figures.
 - Estimated result size is `(target video bitrate + target audio bitrate) × duration ÷ 8`. Estimated savings are the original size minus that result, and never below zero. If the original bitrate is unknown, it is estimated from file size and duration. If frames per second are unknown, the estimate assumes 30 fps.
-- Save smaller copy keeps the original.
+- After compression, the review screen plays the original and the compressed video together so the result can be checked. If the original file is already local from compression, that copy is used. Otherwise the original preview stays low-quality and does not download the full iCloud original again when iOS allows it.
+- Save both keeps the original and saves the compressed copy.
+- While saving or replacing, the review screen shows a progress bar and percent so the app does not look stuck. File copies run off the main thread and report megabytes copied.
 - The compressed file keeps the original GPS location, creation date and time, camera make and model, and other metadata AVFoundation can carry. A Photos save or replace also sets the library item’s location and creation date from the original. A Files save or replace keeps the original file dates.
-- Replace original asks for confirmation, then replaces the Photos item or the file. Replacing is what frees the original space. A Photos delete still goes through Recently Deleted when the fallback path has to remove the old item.
+- Replace video asks for confirmation, then replaces the Photos item or the file. After a successful replace, the app returns to the main screen. Replacing is what frees the original space. A Photos delete still goes through Recently Deleted when the fallback path has to remove the old item.
+- Discard removes the temporary compressed file and keeps the original.
 - Compression first checks free space. For a Photos video or a file that is not already on the iPhone, it reserves the original size for the download, the original size again for the compressed copy, and a margin of at least 200 MB. For a file already on the iPhone, it reserves the compressed-copy size and that margin. If free space is below that total, compression does not start and the user is told to remove items from the phone.
 - During download or open, the screen shows megabytes transferred and the total percent. Photos downloads use the original resource writer and the growing local file size so the percent can move. iCloud Drive downloads use the ubiquitous percent-downloaded metadata when it is available. During encoding, it shows the current step and that step’s percent.
 - The compression screen stays in front, and the idle timer is turned off, so the work can finish while the user stays in the app. Compressions started while another is running wait in an on-device queue.
@@ -96,7 +99,7 @@ On first launch:
 2. Open the **Files** tab and choose a folder. Pick an iCloud Drive folder if you want that part of iCloud inventoried.
 3. Use the **Overview** tab to see Photos and Files first, including analysis progress, then size by type and the largest items. Open Photos or Open Files from those Overview sections.
 4. Open an item to preview it, or tap **Select** to delete several items at once.
-5. Open a video to compress it. Choose quality and size, stay on the compression screen until it finishes, then save a smaller copy or confirm replacing the original.
+5. Open a video to compress it. Choose quality and size, stay on the compression screen until it finishes, then review the original and compressed videos together. Replace the video, save both, or discard the compressed result.
 6. Use **Overview** to see the app cache at the end of the list and clear it. Previewing videos can add temporary files to that cache.
 
 The simulator often has a small sample photo library and may not be signed into iCloud. Use a device signed into iCloud to check a real Photos library and iCloud Drive folders.
@@ -115,7 +118,7 @@ Replace the simulator name with one installed on your Mac (`xcrun simctl list de
 xcodebuild -scheme iDiskFreer -destination 'platform=iOS Simulator,name=iPhone 17' -configuration Debug test
 ```
 
-The unit tests cover sorting, filtering, and size summaries. They do not need Photos or iCloud access.
+The unit tests cover sorting, filtering, recording-device summaries, and size summaries. They do not need Photos or iCloud access.
 
 ## Project layout
 

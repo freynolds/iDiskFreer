@@ -48,10 +48,13 @@ struct ItemDetailView: View {
                     if let path = item.relativePath {
                         detailRow("Path", path)
                     }
+                    detailRow("Recording device", item.recordingDeviceLabel)
                 }
 
                 if item.isCompressibleVideo {
-                    VideoCompressionView(item: item)
+                    VideoCompressionView(item: item) {
+                        dismiss()
+                    }
                 }
 
                 if let error = store.deleteError {

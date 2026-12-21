@@ -24,6 +24,12 @@ struct InventoryRow: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                if item.recordingDeviceLabel != InventorySummaries.unknownRecordingDevice {
+                    Text(item.recordingDeviceLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
                 if let path = item.relativePath, path != item.name {
                     Text(path)
                         .font(.caption2)
