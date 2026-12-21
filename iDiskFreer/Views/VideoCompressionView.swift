@@ -12,6 +12,8 @@ struct VideoCompressionView: View {
     @State private var errorMessage: String?
     @State private var confirmReplace = false
     @State private var codecName = VideoCompressionService.preferredCodec().name
+    @State private var metadata: CompressionSourceMetadata?
+    @State private var isLoadingMetadata = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -37,6 +39,8 @@ struct VideoCompressionView: View {
 
             LabeledContent("Target codec", value: codecName)
             LabeledContent("Original size", value: item.formattedSize)
+            estimateSection
+
             if let result {
                 LabeledContent("Compressed size", value: ByteFormatting.string(for: result.compressedByteCount))
                 LabeledContent("Output", value: "\(result.outputWidth) × \(result.outputHeight)")
@@ -66,6 +70,8 @@ struct VideoCompressionView: View {
 
             if isCompressing {
                 ProgressView(value: progress.fraction)
+                Text("\(progress.percent)%")
+                    .font(.headline)
                 Text(progress.message)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -110,8 +116,50 @@ struct VideoCompressionView: View {
         } message: {
             Text(replaceMessage)
         }
-        .onAppear {
+        .task {
             codecName = VideoCompressionService.preferredCodec().name
+            metadata = .fromInventoryItem(item)
+            metadata = await VideoCompressionService.loadSourceMetadata(for: item)
+            isLoadingMetadata = false
+        }
+    }
+
+    private var estimate: CompressionEstimate {
+        CompressionEstimate.make(
+            metadata: metadata ?? .fromInventoryItem(item),
+            settings: settings,
+            codec: VideoCompressionService.preferredCodec()
+        )
+    }
+
+    @ViewBuilder
+    private var estimateSection: some View {
+        Text("Estimate before compression")
+            .font(.subheadline.weight(.semibold))
+        if isLoadingMetadata {
+            Text("Reading video details without downloading the full original…")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        LabeledContent("Original codec", value: estimate.originalVideoCodec)
+        LabeledContent("Original bitrate", value: VideoCompressionService.bitrateLabel(estimate.originalVideoBitrate))
+        LabeledContent("Frames per second", value: estimate.frameRate.map { String(format: "%.2f", $0) } ?? "Unknown until local")
+        LabeledContent("Video length", value: estimate.duration.map { String(format: "%.1f s", $0) } ?? "Unknown until local")
+        LabeledContent("Target bitrate", value: VideoCompressionService.bitrateLabel(estimate.targetVideoBitrate.map(Double.init)))
+        if let width = estimate.outputWidth, let height = estimate.outputHeight {
+            LabeledContent("Estimated output", value: "\(width) × \(height)")
+        }
+        LabeledContent("Estimated result size", value: ByteFormatting.string(for: estimate.estimatedByteCount))
+        LabeledContent("Estimated savings", value: ByteFormatting.string(for: estimate.estimatedSavings))
+        if let audioCodec = estimate.originalAudioCodec {
+            LabeledContent("Original audio", value: audioCodec)
+            LabeledContent("Original audio bitrate", value: VideoCompressionService.bitrateLabel(estimate.originalAudioBitrate))
+            LabeledContent("Target audio bitrate", value: VideoCompressionService.bitrateLabel(estimate.targetAudioBitrate.map(Double.init)))
+        }
+        ForEach(estimate.notes, id: \.self) { note in
+            Text(note)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -167,6 +215,8 @@ struct CompressionStayOnScreenView: View {
             Text("Compressing \(store.compressionItemName)")
                 .font(.title2.weight(.semibold))
             ProgressView(value: store.compressionProgress.fraction)
+            Text("\(store.compressionProgress.percent)%")
+                .font(.largeTitle.weight(.semibold))
             Text(store.compressionProgress.message)
                 .font(.body)
             Text("Stay on this screen so compression can finish.")

@@ -158,6 +158,36 @@ struct InventoryQueryTests {
         #expect(none == 0)
     }
 
+    @Test func estimateUpdatesWithQualityAndUsesDuration() {
+        let metadata = CompressionSourceMetadata(
+            duration: 60,
+            pixelWidth: 3840,
+            pixelHeight: 2160,
+            frameRate: 30,
+            originalByteCount: 1_200_000_000,
+            videoCodec: "HEVC",
+            videoBitrate: 160_000_000,
+            audioCodec: "AAC",
+            audioBitrate: 128_000,
+            audioFormatID: kAudioFormatMPEG4AAC,
+            notes: []
+        )
+        var settings = CompressionSettings()
+        settings.quality = .balanced
+        settings.resolution = .p1080
+        settings.audio = .automatic
+        let balanced = CompressionEstimate.make(metadata: metadata, settings: settings, codec: .hevc)
+        settings.quality = .small
+        let small = CompressionEstimate.make(metadata: metadata, settings: settings, codec: .hevc)
+
+        #expect(balanced.targetVideoBitrate != nil)
+        #expect((small.targetVideoBitrate ?? 0) < (balanced.targetVideoBitrate ?? 0))
+        #expect((small.estimatedByteCount ?? 0) < (balanced.estimatedByteCount ?? 0))
+        #expect((balanced.estimatedSavings ?? 0) > 0)
+        #expect(balanced.outputWidth == 1920)
+        #expect(balanced.outputHeight == 1080)
+    }
+
     @Test func downloadProgressShowsMegabytesAndPercent() {
         let progress = CompressionProgress.transfer(
             phase: .downloading,

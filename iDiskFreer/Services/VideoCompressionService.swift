@@ -293,6 +293,22 @@ enum VideoCompressionService {
         }.value
     }
 
+    static func loadSourceMetadata(for item: InventoryItem) async -> CompressionSourceMetadata {
+        var metadata = CompressionSourceMetadata.fromInventoryItem(item)
+        if let identifier = item.photoLocalIdentifier {
+            if let local = await loadLocalPhotoMetadata(localIdentifier: identifier) {
+                return local
+            }
+            return metadata
+        }
+        if item.cloudAvailability == .local, let path = item.fileURLString, let url = URL(string: path) {
+            if let local = await loadFileMetadata(url: url, originalByteCount: item.byteCount) {
+                return local
+            }
+        }
+        return metadata
+    }
+
     static func loadPhotoAsset(
         localIdentifier: String,
         expectedBytes: Int64?,
@@ -303,39 +319,33 @@ enum VideoCompressionService {
         guard let asset = fetch.firstObject else {
             throw VideoCompressionError.sourceUnavailable
         }
-        progress(.transfer(phase: .downloading, completedBytes: 0, totalBytes: expectedBytes, fraction: 0))
-        return try await withCheckedThrowingContinuation { continuation in
-            let resumeOnce = ResumeOnce()
-            let options = PHVideoRequestOptions()
-            options.isNetworkAccessAllowed = true
-            options.deliveryMode = .highQualityFormat
-            options.version = .original
-            options.progressHandler = { value, _, stop, _ in
-                if cancelFlag.isCancelled {
-                    stop.pointee = true
-                    return
-                }
-                let completed = expectedBytes.map { Int64((Double($0) * value).rounded()) }
-                progress(.transfer(phase: .downloading, completedBytes: completed, totalBytes: expectedBytes, fraction: value))
-            }
-            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { avAsset, _, info in
-                if cancelFlag.isCancelled {
-                    resumeOnce.run { continuation.resume(throwing: VideoCompressionError.cancelled) }
-                    return
-                }
-                if let error = info?[PHImageErrorKey] as? Error {
-                    resumeOnce.run { continuation.resume(throwing: error) }
-                    return
-                }
-                guard let avAsset else {
-                    resumeOnce.run { continuation.resume(throwing: VideoCompressionError.sourceUnavailable) }
-                    return
-                }
-                progress(.transfer(phase: .downloading, completedBytes: expectedBytes, totalBytes: expectedBytes, fraction: 1))
-                let box = AssetBox(avAsset)
-                resumeOnce.run { continuation.resume(returning: box.asset) }
+        let resources = PHAssetResource.assetResources(for: asset)
+        let resource = resources.first { $0.type == .fullSizeVideo }
+            ?? resources.first { $0.type == .video }
+        let totalBytes = expectedBytes ?? resource?.dataSize.map(Int64.init)
+        progress(.transfer(phase: .downloading, completedBytes: 0, totalBytes: totalBytes, fraction: 0))
+
+        if let resource {
+            do {
+                let fileURL = try await downloadPhotoResource(
+                    resource,
+                    totalBytes: totalBytes,
+                    cancelFlag: cancelFlag,
+                    progress: progress
+                )
+                progress(.transfer(phase: .downloading, completedBytes: totalBytes, totalBytes: totalBytes, fraction: 1))
+                return AVURLAsset(url: fileURL)
+            } catch {
+                AppLog.nonisolatedInfo("photo resource download fell back to AVAsset request \(error.localizedDescription)")
             }
         }
+
+        return try await requestPhotoAVAsset(
+            asset,
+            totalBytes: totalBytes,
+            cancelFlag: cancelFlag,
+            progress: progress
+        )
     }
 
     static func prepareFileForCompression(
@@ -356,6 +366,13 @@ enum VideoCompressionService {
         let total = expectedBytes ?? values?.fileSize.map(Int64.init)
         if values?.isUbiquitousItem == true, values?.ubiquitousItemDownloadingStatus == .notDownloaded {
             AppLog.nonisolatedInfo("compress downloading iCloud file \(relativePath)")
+            progress(.transfer(phase: .downloading, completedBytes: 0, totalBytes: total, fraction: 0))
+            try FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
+            try await waitForDownload(fileURL, totalBytes: total, cancelFlag: cancelFlag, progress: progress)
+        } else if values?.isUbiquitousItem == true,
+                  values?.ubiquitousItemDownloadingStatus != .current,
+                  values?.ubiquitousItemDownloadingStatus != .downloaded {
+            AppLog.nonisolatedInfo("compress waiting for iCloud file \(relativePath)")
             progress(.transfer(phase: .downloading, completedBytes: 0, totalBytes: total, fraction: 0))
             try FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
             try await waitForDownload(fileURL, totalBytes: total, cancelFlag: cancelFlag, progress: progress)
@@ -704,12 +721,180 @@ enum VideoCompressionService {
         )
     }
 
+    private static func loadLocalPhotoMetadata(localIdentifier: String) async -> CompressionSourceMetadata? {
+        let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
+        guard let asset = fetch.firstObject else { return nil }
+        let avAsset: AVAsset? = await withCheckedContinuation { continuation in
+            let options = PHVideoRequestOptions()
+            options.isNetworkAccessAllowed = false
+            options.deliveryMode = .highQualityFormat
+            options.version = .original
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { avAsset, _, _ in
+                if let avAsset {
+                    continuation.resume(returning: AssetBox(avAsset).asset)
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+        guard let avAsset else { return nil }
+        let resources = PHAssetResource.assetResources(for: asset)
+        let sizes = resources.compactMap(\.dataSize).map(Int64.init)
+        let bytes = sizes.isEmpty ? nil : sizes.reduce(0, +)
+        return await metadata(from: avAsset, originalByteCount: bytes, fallbackDuration: asset.duration, width: asset.pixelWidth, height: asset.pixelHeight)
+    }
+
+    private static func loadFileMetadata(url: URL, originalByteCount: Int64?) async -> CompressionSourceMetadata? {
+        let asset = AVURLAsset(url: url)
+        return await metadata(from: asset, originalByteCount: originalByteCount, fallbackDuration: nil, width: nil, height: nil)
+    }
+
+    private static func metadata(
+        from asset: AVAsset,
+        originalByteCount: Int64?,
+        fallbackDuration: TimeInterval?,
+        width: Int?,
+        height: Int?
+    ) async -> CompressionSourceMetadata? {
+        let box = AssetBox(asset)
+        return await Task.detached {
+            let asset = box.asset
+            let duration = CMTimeGetSeconds(asset.duration)
+            let videoTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
+            let audioTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+            guard let videoTrack = videoTracks.first else { return nil }
+            let naturalSize = (try? await videoTrack.load(.naturalSize)) ?? videoTrack.naturalSize
+            let transform = (try? await videoTrack.load(.preferredTransform)) ?? videoTrack.preferredTransform
+            let rendered = naturalSize.applying(transform)
+            let frameRate = (try? await videoTrack.load(.nominalFrameRate)) ?? videoTrack.nominalFrameRate
+            let videoBitrate = Double((try? await videoTrack.load(.estimatedDataRate)) ?? videoTrack.estimatedDataRate)
+            let audioTrack = audioTracks.first
+            let audioBitrate = audioTrack.map { Double($0.estimatedDataRate) }
+            var notes: [String] = []
+            if frameRate <= 0 {
+                notes.append("Frames per second unknown until the file is local; estimate assumes 30 fps.")
+            }
+            return CompressionSourceMetadata(
+                duration: duration > 0 ? duration : fallbackDuration,
+                pixelWidth: Int(abs(rendered.width)) > 0 ? Int(abs(rendered.width)) : width,
+                pixelHeight: Int(abs(rendered.height)) > 0 ? Int(abs(rendered.height)) : height,
+                frameRate: frameRate > 0 ? frameRate : nil,
+                originalByteCount: originalByteCount,
+                videoCodec: videoCodecName(for: videoSubtype(for: videoTrack)),
+                videoBitrate: videoBitrate > 0 ? videoBitrate : nil,
+                audioCodec: audioTrack == nil ? nil : audioCodecName(for: audioFormatID(for: audioTrack)),
+                audioBitrate: audioBitrate.flatMap { $0 > 0 ? $0 : nil },
+                audioFormatID: audioFormatID(for: audioTrack),
+                notes: notes
+            )
+        }.value
+    }
+
+    private static func downloadPhotoResource(
+        _ resource: PHAssetResource,
+        totalBytes: Int64?,
+        cancelFlag: CompressionCancelFlag,
+        progress: @escaping @Sendable (CompressionProgress) -> Void
+    ) async throws -> URL {
+        AppCacheService.prepare()
+        let fileURL = AppCacheService.cacheDirectory
+            .appendingPathComponent("compress-source-\(UUID().uuidString).\(resource.originalFilename.split(separator: ".").last ?? "mov")")
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            try FileManager.default.removeItem(at: fileURL)
+        }
+
+        let poll = Task {
+            while !Task.isCancelled {
+                let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+                if size > 0 {
+                    let fraction = totalBytes.flatMap { total -> Double? in
+                        guard total > 0 else { return nil }
+                        return min(max(Double(size) / Double(total), 0), 0.99)
+                    } ?? 0
+                    progress(.transfer(phase: .downloading, completedBytes: size, totalBytes: totalBytes, fraction: fraction))
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+        defer { poll.cancel() }
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let resumeOnce = ResumeOnce()
+            let options = PHAssetResourceRequestOptions()
+            options.isNetworkAccessAllowed = true
+            options.progressHandler = { value in
+                if cancelFlag.isCancelled { return }
+                let completed = totalBytes.map { Int64((Double($0) * value).rounded()) }
+                progress(.transfer(phase: .downloading, completedBytes: completed, totalBytes: totalBytes, fraction: value))
+            }
+            PHAssetResourceManager.default().writeData(for: resource, toFile: fileURL, options: options) { error in
+                if cancelFlag.isCancelled {
+                    resumeOnce.run { continuation.resume(throwing: VideoCompressionError.cancelled) }
+                    return
+                }
+                if let error {
+                    resumeOnce.run { continuation.resume(throwing: error) }
+                    return
+                }
+                resumeOnce.run { continuation.resume() }
+            }
+        }
+        try cancelFlag.throwIfCancelled()
+        return fileURL
+    }
+
+    private static func requestPhotoAVAsset(
+        _ asset: PHAsset,
+        totalBytes: Int64?,
+        cancelFlag: CompressionCancelFlag,
+        progress: @escaping @Sendable (CompressionProgress) -> Void
+    ) async throws -> AVAsset {
+        try await withCheckedThrowingContinuation { continuation in
+            let resumeOnce = ResumeOnce()
+            let options = PHVideoRequestOptions()
+            options.isNetworkAccessAllowed = true
+            options.deliveryMode = .highQualityFormat
+            options.version = .original
+            options.progressHandler = { value, _, stop, _ in
+                if cancelFlag.isCancelled {
+                    stop.pointee = true
+                    return
+                }
+                let completed = totalBytes.map { Int64((Double($0) * value).rounded()) }
+                progress(.transfer(phase: .downloading, completedBytes: completed, totalBytes: totalBytes, fraction: value))
+            }
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { avAsset, _, info in
+                if cancelFlag.isCancelled {
+                    resumeOnce.run { continuation.resume(throwing: VideoCompressionError.cancelled) }
+                    return
+                }
+                if let error = info?[PHImageErrorKey] as? Error {
+                    resumeOnce.run { continuation.resume(throwing: error) }
+                    return
+                }
+                guard let avAsset else {
+                    resumeOnce.run { continuation.resume(throwing: VideoCompressionError.sourceUnavailable) }
+                    return
+                }
+                progress(.transfer(phase: .downloading, completedBytes: totalBytes, totalBytes: totalBytes, fraction: 1))
+                resumeOnce.run { continuation.resume(returning: AssetBox(avAsset).asset) }
+            }
+        }
+    }
+
     private static func waitForDownload(
         _ fileURL: URL,
         totalBytes: Int64?,
         cancelFlag: CompressionCancelFlag,
         progress: @escaping @Sendable (CompressionProgress) -> Void
     ) async throws {
+        let monitor = await MainActor.run { ICloudDownloadMonitor(fileURL: fileURL) }
+        await monitor.start()
+        defer {
+            Task { @MainActor in
+                monitor.stop()
+            }
+        }
         for _ in 0..<600 {
             try Task.checkCancellation()
             try cancelFlag.throwIfCancelled()
@@ -720,13 +905,24 @@ enum VideoCompressionService {
                 .fileAllocatedSizeKey,
                 .totalFileAllocatedSizeKey,
             ])
-            let downloaded = Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? values.fileSize ?? 0)
-            let total = totalBytes ?? (values.fileSize.map(Int64.init))
+            let allocated = Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
+            let logicalSize = values.fileSize.map(Int64.init)
+            let total = totalBytes ?? logicalSize
+            let metadataPercent = await monitor.percentDownloaded()
+            let downloaded: Int64
             let fraction: Double
-            if let total, total > 0 {
-                fraction = min(max(Double(downloaded) / Double(total), 0), 0.99)
+            if let metadataPercent {
+                fraction = min(max(metadataPercent / 100, 0), 0.99)
+                downloaded = total.map { Int64((Double($0) * fraction).rounded()) } ?? allocated
+            } else if allocated > 0, let total, total > 0, allocated < total {
+                downloaded = allocated
+                fraction = min(max(Double(allocated) / Double(total), 0), 0.99)
+            } else if allocated > 0 {
+                downloaded = allocated
+                fraction = total.map { min(max(Double(allocated) / Double($0), 0), 0.99) } ?? 0.5
             } else {
-                fraction = downloaded > 0 ? 0.5 : 0
+                downloaded = 0
+                fraction = 0
             }
             progress(.transfer(phase: .downloading, completedBytes: downloaded, totalBytes: total, fraction: fraction))
             if values.ubiquitousItemDownloadingStatus == .current || values.ubiquitousItemDownloadingStatus == .downloaded {
@@ -806,6 +1002,52 @@ enum VideoCompressionService {
     private static func even(_ value: Int) -> Int {
         let clamped = max(value, 2)
         return clamped.isMultiple(of: 2) ? clamped : clamped - 1
+    }
+}
+
+@MainActor
+private final class ICloudDownloadMonitor {
+    private let fileURL: URL
+    private let query = NSMetadataQuery()
+
+    init(fileURL: URL) {
+        self.fileURL = fileURL
+    }
+
+    func start() {
+        query.searchScopes = [
+            NSMetadataQueryAccessibleUbiquitousExternalDocumentsScope,
+            fileURL.deletingLastPathComponent(),
+        ]
+        query.predicate = NSPredicate(format: "%K == %@", NSMetadataItemFSNameKey, fileURL.lastPathComponent)
+        query.start()
+    }
+
+    func percentDownloaded() -> Double? {
+        query.disableUpdates()
+        defer { query.enableUpdates() }
+        for index in 0..<query.resultCount {
+            guard let item = query.result(at: index) as? NSMetadataItem else { continue }
+            if let url = item.value(forAttribute: NSMetadataItemURLKey) as? URL,
+               url.lastPathComponent != fileURL.lastPathComponent {
+                continue
+            }
+            if let percent = item.value(forAttribute: NSMetadataUbiquitousItemPercentDownloadedKey) as? Double {
+                return percent
+            }
+            if let percent = item.value(forAttribute: NSMetadataUbiquitousItemPercentDownloadedKey) as? NSNumber {
+                return percent.doubleValue
+            }
+        }
+        if let values = try? fileURL.resourceValues(forKeys: [URLResourceKey(rawValue: "NSURLUbiquitousItemPercentDownloadedKey")]),
+           let number = values.allValues[URLResourceKey(rawValue: "NSURLUbiquitousItemPercentDownloadedKey")] as? NSNumber {
+            return number.doubleValue
+        }
+        return nil
+    }
+
+    func stop() {
+        query.stop()
     }
 }
 
