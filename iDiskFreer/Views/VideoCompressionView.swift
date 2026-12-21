@@ -35,19 +35,34 @@ struct VideoCompressionView: View {
                 }
             }
 
-            LabeledContent("Codec", value: codecName)
+            LabeledContent("Target codec", value: codecName)
             LabeledContent("Original size", value: item.formattedSize)
             if let result {
                 LabeledContent("Compressed size", value: ByteFormatting.string(for: result.compressedByteCount))
                 LabeledContent("Output", value: "\(result.outputWidth) × \(result.outputHeight)")
-                Text(result.audioSummary)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
 
-            Text(audioNote)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                Text("Video")
+                    .font(.subheadline.weight(.semibold))
+                LabeledContent("Original codec", value: result.originalVideoCodec)
+                LabeledContent("Original bitrate", value: VideoCompressionService.bitrateLabel(result.originalVideoBitrate))
+                LabeledContent("Target bitrate", value: VideoCompressionService.bitrateLabel(Double(result.targetVideoBitrate)))
+                LabeledContent("Estimated savings", value: ByteFormatting.string(for: result.estimatedVideoSavings))
+
+                Text("Audio")
+                    .font(.subheadline.weight(.semibold))
+                if let originalAudioCodec = result.originalAudioCodec {
+                    LabeledContent("Original codec", value: originalAudioCodec)
+                    LabeledContent("Original bitrate", value: VideoCompressionService.bitrateLabel(result.originalAudioBitrate))
+                    LabeledContent(
+                        "Target bitrate",
+                        value: VideoCompressionService.bitrateLabel(result.targetAudioBitrate.map(Double.init))
+                    )
+                    LabeledContent("Estimated savings", value: ByteFormatting.string(for: result.estimatedAudioSavings))
+                } else {
+                    Text("No audio track")
+                        .foregroundStyle(.secondary)
+                }
+            }
 
             if isCompressing {
                 ProgressView(value: progress)
@@ -95,10 +110,6 @@ struct VideoCompressionView: View {
         .onAppear {
             codecName = VideoCompressionService.preferredCodec().name
         }
-    }
-
-    private var audioNote: String {
-        "A typical iPhone video already stores audio as AAC near 128 kbps, about 1 MB per minute. That is usually under 1% of a 4K video, so re-encoding audio saves little unless the source audio is uncompressed or higher bitrate. Automatic keeps efficient AAC and compresses the rest."
     }
 
     private var replaceMessage: String {

@@ -134,6 +134,29 @@ struct InventoryQueryTests {
         )
     }
 
+    @Test func estimatedSavingsUsesBitrateDifferenceAndDuration() {
+        let savings = VideoCompressionService.estimatedSavingsBytes(
+            originalBitrate: 24_000_000,
+            targetBitrate: 8_000_000,
+            duration: 60
+        )
+        #expect(savings == 120_000_000)
+
+        let audio = VideoCompressionService.estimatedSavingsBytes(
+            originalBitrate: 256_000,
+            targetBitrate: 128_000,
+            duration: 60
+        )
+        #expect(audio == 960_000)
+
+        let none = VideoCompressionService.estimatedSavingsBytes(
+            originalBitrate: 128_000,
+            targetBitrate: 128_000,
+            duration: 60
+        )
+        #expect(none == 0)
+    }
+
     @Test func fileURLPreservesQuotesColonsAccentsAndTrailingSpaces() {
         let folder = URL(fileURLWithPath: "/tmp/Videos mama", isDirectory: true)
         let names = [

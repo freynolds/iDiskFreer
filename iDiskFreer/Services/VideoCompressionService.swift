@@ -95,6 +95,14 @@ struct CompressionResult: Sendable {
     let audioSummary: String
     let outputWidth: Int
     let outputHeight: Int
+    let originalVideoCodec: String
+    let originalVideoBitrate: Double?
+    let targetVideoBitrate: Int
+    let estimatedVideoSavings: Int64?
+    let originalAudioCodec: String?
+    let originalAudioBitrate: Double?
+    let targetAudioBitrate: Int?
+    let estimatedAudioSavings: Int64?
 }
 
 enum VideoCompressionError: LocalizedError {
@@ -192,6 +200,60 @@ enum VideoCompressionService {
             return true
         }
         return false
+    }
+
+    static func estimatedSavingsBytes(originalBitrate: Double?, targetBitrate: Double?, duration: TimeInterval) -> Int64? {
+        guard let originalBitrate, let targetBitrate, originalBitrate > 0, duration > 0 else {
+            return nil
+        }
+        let savedBits = max(0, originalBitrate - targetBitrate) * duration
+        return Int64((savedBits / 8).rounded())
+    }
+
+    static func bitrateLabel(_ bitsPerSecond: Double?) -> String {
+        guard let bitsPerSecond, bitsPerSecond > 0 else { return "Unknown" }
+        if bitsPerSecond >= 1_000_000 {
+            return String(format: "%.1f Mbps", bitsPerSecond / 1_000_000)
+        }
+        return String(format: "%.0f kbps", bitsPerSecond / 1_000)
+    }
+
+    static func videoCodecName(for subtype: FourCharCode?) -> String {
+        guard let subtype else { return "Unknown" }
+        switch subtype {
+        case kCMVideoCodecType_HEVC, 0x68766331, 0x68657631: // hvc1, hev1
+            return "HEVC"
+        case kCMVideoCodecType_H264, 0x61766331, 0x61766333: // avc1, avc3
+            return "H.264"
+        case kCMVideoCodecType_AppleProRes422:
+            return "ProRes 422"
+        case kCMVideoCodecType_AppleProRes4444:
+            return "ProRes 4444"
+        default:
+            return fourCC(subtype)
+        }
+    }
+
+    static func audioCodecName(for formatID: AudioFormatID?) -> String {
+        guard let formatID else { return "Unknown" }
+        switch formatID {
+        case kAudioFormatMPEG4AAC:
+            return "AAC"
+        case kAudioFormatMPEG4AAC_HE:
+            return "HE-AAC"
+        case kAudioFormatLinearPCM:
+            return "Linear PCM"
+        case kAudioFormatAppleLossless:
+            return "Apple Lossless"
+        case kAudioFormatAC3:
+            return "AC-3"
+        case kAudioFormatEnhancedAC3:
+            return "E-AC-3"
+        case kAudioFormatMPEGLayer3:
+            return "MP3"
+        default:
+            return fourCC(formatID)
+        }
     }
 
     static func audioBitrate(for mode: CompressionAudioMode, sourceFormat: AudioFormatID?, sourceBitrate: Double?) -> Int? {
@@ -376,18 +438,32 @@ enum VideoCompressionService {
         let audioTrack = audioTracks.first
         let audioFormat = audioFormatID(for: audioTrack)
         let audioSourceBitrate = audioTrack.map { Double($0.estimatedDataRate) }
+        let originalVideoBitrate = Double(videoTrack.estimatedDataRate)
+        let originalVideoCodec = videoCodecName(for: videoSubtype(for: videoTrack))
+        let durationSeconds = max(CMTimeGetSeconds(asset.duration), 0)
         let targetAudioBitrate = audioBitrate(
             for: settings.audio,
             sourceFormat: audioFormat,
             sourceBitrate: audioSourceBitrate
         )
+        let effectiveTargetAudioBitrate = targetAudioBitrate.map(Double.init) ?? audioSourceBitrate
+        let estimatedVideoSavings = estimatedSavingsBytes(
+            originalBitrate: originalVideoBitrate,
+            targetBitrate: Double(bitrate),
+            duration: durationSeconds
+        )
+        let estimatedAudioSavings = estimatedSavingsBytes(
+            originalBitrate: audioSourceBitrate,
+            targetBitrate: effectiveTargetAudioBitrate,
+            duration: durationSeconds
+        )
         let audioSummary: String
         if audioTrack == nil {
             audioSummary = "No audio track"
         } else if let targetAudioBitrate {
-            audioSummary = "Re-encoded audio to AAC \(targetAudioBitrate / 1000) kbps"
+            audioSummary = "Target audio AAC \(targetAudioBitrate / 1000) kbps"
         } else {
-            audioSummary = "Kept the original audio"
+            audioSummary = "Keeping the original audio bitrate"
         }
 
         AppLog.nonisolatedInfo(
@@ -554,7 +630,15 @@ enum VideoCompressionService {
             codecName: codec.name,
             audioSummary: audioSummary,
             outputWidth: Int(outputSize.width),
-            outputHeight: Int(outputSize.height)
+            outputHeight: Int(outputSize.height),
+            originalVideoCodec: originalVideoCodec,
+            originalVideoBitrate: originalVideoBitrate > 0 ? originalVideoBitrate : nil,
+            targetVideoBitrate: bitrate,
+            estimatedVideoSavings: estimatedVideoSavings,
+            originalAudioCodec: audioTrack == nil ? nil : audioCodecName(for: audioFormat),
+            originalAudioBitrate: audioSourceBitrate.flatMap { $0 > 0 ? $0 : nil },
+            targetAudioBitrate: targetAudioBitrate ?? audioSourceBitrate.map { Int($0.rounded()) },
+            estimatedAudioSavings: audioTrack == nil ? nil : estimatedAudioSavings
         )
     }
 
@@ -599,6 +683,22 @@ enum VideoCompressionService {
         }
         if let coordinatorError { throw coordinatorError }
         if let writeError { throw writeError }
+    }
+
+    private static func videoSubtype(for track: AVAssetTrack) -> FourCharCode? {
+        guard let description = track.formatDescriptions.first else { return nil }
+        return CMFormatDescriptionGetMediaSubType(description as! CMFormatDescription)
+    }
+
+    private static func fourCC(_ value: FourCharCode) -> String {
+        let bytes = [
+            UInt8((value >> 24) & 0xff),
+            UInt8((value >> 16) & 0xff),
+            UInt8((value >> 8) & 0xff),
+            UInt8(value & 0xff),
+        ]
+        let text = String(bytes: bytes, encoding: .ascii)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return text.isEmpty ? "Unknown" : text
     }
 
     private static func audioFormatID(for track: AVAssetTrack?) -> AudioFormatID? {

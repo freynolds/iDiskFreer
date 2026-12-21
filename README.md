@@ -61,7 +61,8 @@ If Files fails, the Files tab shows a copyable error and a debug log. Copy that 
 
 - Quality: High, Balanced, or Small. These change the HEVC bitrate.
 - Size: Original, 1080p, 720p, or 480p. The long side is limited to that size, and a smaller original is not enlarged.
-- After compression, the app shows the original size and the compressed size.
+- After compression, the app shows the original size and the compressed size, plus the original video codec and bitrate, the target video bitrate, and an estimated video savings. Audio shows the same codec, bitrate, target, and savings figures.
+- Estimated savings are `(original bitrate − target bitrate) × duration ÷ 8`, and never below zero. The original bitrate comes from the track’s estimated data rate. Duration is the video length in seconds.
 - Save smaller copy keeps the original.
 - Replace original asks for confirmation, then replaces the Photos item or the file. Replacing is what frees the original space. A Photos delete still goes through Recently Deleted when the fallback path has to remove the old item.
 
