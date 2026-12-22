@@ -110,6 +110,7 @@ struct FilesInventoryView: View {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             Button("Compress") {
                                 batchVideos = selectedVideos
+                                store.isBatchCompressionPresented = true
                                 showBatch = true
                             }
                             .disabled(selectedVideos.isEmpty || store.isCompressing)
@@ -159,6 +160,7 @@ struct FilesInventoryView: View {
                 }
             }
             .fullScreenCover(isPresented: $showBatch, onDismiss: {
+                store.isBatchCompressionPresented = false
                 store.cancelPrefetch()
             }) {
                 BatchCompressionView(

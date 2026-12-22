@@ -44,6 +44,7 @@ final class InventoryStore {
     var compressionQueueCount = 0
     var compressionBackgroundNote: String?
     var stayOnCompressionScreen = false
+    var isBatchCompressionPresented = false
     var previewPlaybackStopID = 0
     var nextDownloadItemName: String?
     var nextDownloadProgress: CompressionProgress?

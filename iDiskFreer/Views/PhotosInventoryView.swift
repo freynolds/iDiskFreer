@@ -37,6 +37,7 @@ struct PhotosInventoryView: View {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             Button("Compress") {
                                 batchVideos = selectedVideos
+                                store.isBatchCompressionPresented = true
                                 showBatch = true
                             }
                             .disabled(selectedVideos.isEmpty || store.isCompressing)
@@ -76,6 +77,7 @@ struct PhotosInventoryView: View {
                 Text("Photos moves deleted items to Recently Deleted. Space is fully freed after Recently Deleted is emptied.")
             }
             .fullScreenCover(isPresented: $showBatch, onDismiss: {
+                store.isBatchCompressionPresented = false
                 store.cancelPrefetch()
             }) {
                 BatchCompressionView(

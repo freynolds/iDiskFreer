@@ -23,7 +23,7 @@ struct RootView: View {
             }
         }
         .fullScreenCover(isPresented: Binding(
-            get: { store.stayOnCompressionScreen },
+            get: { store.stayOnCompressionScreen && !store.isBatchCompressionPresented },
             set: { _ in }
         )) {
             CompressionStayOnScreenView()

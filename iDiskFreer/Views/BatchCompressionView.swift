@@ -62,8 +62,19 @@ struct BatchCompressionView: View {
                 }
             }
         }
+        .fullScreenCover(isPresented: Binding(
+            get: { store.stayOnCompressionScreen },
+            set: { _ in }
+        )) {
+            CompressionStayOnScreenView()
+                .environment(store)
+        }
         .task {
             settings.quality = CompressionQuality.restored()
+        }
+        .onAppear {
+            store.isBatchCompressionPresented = true
+            store.log.info("batch compression opened count=\(items.count) skipped=\(skippedCount)")
         }
     }
 
@@ -195,6 +206,7 @@ struct BatchCompressionView: View {
         isCancelling = false
         progress = .checkingSpace()
         let item = items[index]
+        store.log.info("batch compression starting index=\(index + 1) of \(items.count) name=\(item.name)")
         do {
             let compressed = try await store.compress(item: item, settings: settings) { value in
                 Task { @MainActor in
@@ -203,6 +215,7 @@ struct BatchCompressionView: View {
             }
             result = compressed
             phase = .review
+            store.log.info("batch compression ready for review name=\(item.name)")
             store.prepareCompressionReview()
             if let next = CompressionBatch.nextItem(in: items, after: index) {
                 store.prefetchDownload(of: next)
