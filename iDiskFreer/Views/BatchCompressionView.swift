@@ -13,12 +13,15 @@ struct BatchCompressionView: View {
     @State private var result: CompressionResult?
     @State private var errorMessage: String?
     @State private var handledCount = 0
+    @State private var progress = CompressionProgress.checkingSpace()
+    @State private var isCancelling = false
 
     private enum Phase {
         case ready
         case compressing
         case review
         case failed
+        case cancelled
         case finished
     }
 
@@ -49,7 +52,7 @@ struct BatchCompressionView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button(phase == .finished ? "Done" : "Close") {
+                            Button(phase == .finished || phase == .cancelled ? "Done" : "Close") {
                                 dismiss()
                             }
                             .disabled(phase == .compressing)
@@ -75,6 +78,8 @@ struct BatchCompressionView: View {
             EmptyView()
         case .failed:
             failedContent
+        case .cancelled:
+            cancelledContent
         case .finished:
             finishedContent
         }
@@ -121,15 +126,32 @@ struct BatchCompressionView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(store.compressionItemName.isEmpty ? "Compressing…" : store.compressionItemName)
                 .font(.headline)
-            ProgressView(value: store.compressionProgress.fraction)
-            Text("\(store.compressionProgress.percent)%")
+            ProgressView(value: progress.fraction)
+            Text("\(progress.percent)%")
                 .font(.headline)
-            Text(store.compressionProgress.message)
+            Text(progress.message)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Text("Video \(min(index + 1, items.count)) of \(items.count). Stay in the app until this video finishes.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+            Button(isCancelling || store.isCancellingCompression ? "Cancelling…" : "Cancel", role: .destructive) {
+                isCancelling = true
+                store.cancelCompression(waitingInQueue: progress.phase == .queued)
+            }
+            .disabled(isCancelling || store.isCancellingCompression)
+        }
+    }
+
+    private var cancelledContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Compression cancelled. The original was kept.")
+            Text("Stopped after \(handledCount) of \(items.count) \(items.count == 1 ? "video" : "videos").")
+                .foregroundStyle(.secondary)
+            Button("Done") {
+                dismiss()
+            }
+            .buttonStyle(.borderedProminent)
         }
     }
 
@@ -170,9 +192,15 @@ struct BatchCompressionView: View {
         phase = .compressing
         errorMessage = nil
         result = nil
+        isCancelling = false
+        progress = .checkingSpace()
         let item = items[index]
         do {
-            let compressed = try await store.compress(item: item, settings: settings) { _ in }
+            let compressed = try await store.compress(item: item, settings: settings) { value in
+                Task { @MainActor in
+                    progress = value
+                }
+            }
             result = compressed
             phase = .review
             store.prepareCompressionReview()
@@ -180,9 +208,15 @@ struct BatchCompressionView: View {
                 store.prefetchDownload(of: next)
             }
         } catch {
-            errorMessage = ErrorText.detailed(error, context: "Compression failed")
-            phase = .failed
+            store.cancelPrefetch()
+            if VideoCompressionError.isCancelled(error) {
+                phase = .cancelled
+            } else {
+                errorMessage = ErrorText.detailed(error, context: "Compression failed")
+                phase = .failed
+            }
         }
+        isCancelling = false
     }
 
     private func advance() {

@@ -15,6 +15,7 @@ struct VideoCompressionView: View {
     @State private var codecName = VideoCompressionService.preferredCodec().name
     @State private var metadata: CompressionSourceMetadata?
     @State private var isLoadingMetadata = true
+    @State private var isCancelling = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -82,6 +83,11 @@ struct VideoCompressionView: View {
                 Text("Stay on this screen so compression can finish. Leaving the app may pause the work unless iOS grants background processing.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                Button(isCancelling || store.isCancellingCompression ? "Cancelling…" : "Cancel", role: .destructive) {
+                    isCancelling = true
+                    store.cancelCompression(waitingInQueue: progress.phase == .queued)
+                }
+                .disabled(isCancelling || store.isCancellingCompression)
             } else {
                 Button("Compress") {
                     store.stopPreviewPlayback()
@@ -95,6 +101,12 @@ struct VideoCompressionView: View {
                     openReview()
                 }
                 .buttonStyle(.borderedProminent)
+            }
+
+            if !isCompressing, status == "Compression cancelled. The original was kept." {
+                Text(status)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
 
             if let errorMessage {
@@ -171,6 +183,7 @@ struct VideoCompressionView: View {
     private func compress() async {
         store.stopPreviewPlayback()
         isCompressing = true
+        isCancelling = false
         errorMessage = nil
         result = nil
         showReview = false
@@ -188,10 +201,16 @@ struct VideoCompressionView: View {
             store.refreshCacheSize()
             openReview()
         } catch {
-            errorMessage = ErrorText.detailed(error, context: "Compression failed")
-            store.log.error(error, context: "Compression failed")
+            if VideoCompressionError.isCancelled(error) {
+                errorMessage = nil
+                status = "Compression cancelled. The original was kept."
+            } else {
+                errorMessage = ErrorText.detailed(error, context: "Compression failed")
+                store.log.error(error, context: "Compression failed")
+            }
         }
         isCompressing = false
+        isCancelling = false
     }
 
     private func openReview() {
@@ -227,6 +246,11 @@ struct CompressionStayOnScreenView: View {
                 Text("\(store.compressionQueueCount) more compression\(store.compressionQueueCount == 1 ? "" : "s") waiting in the queue.")
                     .font(.footnote)
             }
+            Button(store.isCancellingCompression ? "Cancelling…" : "Cancel", role: .destructive) {
+                store.cancelCompression(waitingInQueue: false)
+            }
+            .buttonStyle(.bordered)
+            .disabled(store.isCancellingCompression)
             Spacer()
         }
         .padding(24)

@@ -151,6 +151,14 @@ enum VideoCompressionError: LocalizedError {
             message
         }
     }
+
+    static func isCancelled(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let compression = error as? VideoCompressionError, case .cancelled = compression {
+            return true
+        }
+        return false
+    }
 }
 
 enum VideoCompressionService {
@@ -408,6 +416,9 @@ enum VideoCompressionService {
                 progress(.transfer(phase: .downloading, completedBytes: totalBytes, totalBytes: totalBytes, fraction: 1))
                 return (AVURLAsset(url: fileURL), fileURL)
             } catch {
+                if VideoCompressionError.isCancelled(error) || cancelFlag.isCancelled {
+                    throw VideoCompressionError.cancelled
+                }
                 AppLog.nonisolatedInfo("photo resource download fell back to AVAsset request \(error.localizedDescription)")
             }
         }
@@ -899,7 +910,12 @@ enum VideoCompressionService {
         }
 
         group.wait()
-        try cancelFlag.throwIfCancelled()
+        if cancelFlag.isCancelled {
+            reader.cancelReading()
+            writer.cancelWriting()
+            try? FileManager.default.removeItem(at: outputURL)
+            throw VideoCompressionError.cancelled
+        }
         progress(.encoding(step: 5, of: stepCount, name: "Finishing the compressed file", fraction: 0.99))
 
         let finish = DispatchSemaphore(value: 0)
@@ -908,6 +924,10 @@ enum VideoCompressionService {
         }
         finish.wait()
 
+        if cancelFlag.isCancelled {
+            try? FileManager.default.removeItem(at: outputURL)
+            throw VideoCompressionError.cancelled
+        }
         if let error = failure.error ?? writer.error ?? reader.error {
             throw error
         }
@@ -1201,45 +1221,73 @@ enum VideoCompressionService {
         if FileManager.default.fileExists(atPath: fileURL.path) {
             try FileManager.default.removeItem(at: fileURL)
         }
+        try cancelFlag.throwIfCancelled()
+        FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+        let writer = try PhotoDownloadWriter(url: fileURL)
 
+        let requestBox = PhotoDataRequestBox()
         let poll = Task {
             while !Task.isCancelled {
-                let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
-                if size > 0 {
-                    let fraction = totalBytes.flatMap { total -> Double? in
-                        guard total > 0 else { return nil }
-                        return min(max(Double(size) / Double(total), 0), 0.99)
-                    } ?? 0
-                    progress(.transfer(phase: .downloading, completedBytes: size, totalBytes: totalBytes, fraction: fraction))
+                if cancelFlag.isCancelled {
+                    if let requestID = requestBox.id {
+                        PHAssetResourceManager.default().cancelDataRequest(requestID)
+                    }
+                } else {
+                    let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+                    if size > 0 {
+                        let fraction = totalBytes.flatMap { total -> Double? in
+                            guard total > 0 else { return nil }
+                            return min(max(Double(size) / Double(total), 0), 0.99)
+                        } ?? 0
+                        progress(.transfer(phase: .downloading, completedBytes: size, totalBytes: totalBytes, fraction: fraction))
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
         defer { poll.cancel() }
 
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let resumeOnce = ResumeOnce()
-            let options = PHAssetResourceRequestOptions()
-            options.isNetworkAccessAllowed = true
-            options.progressHandler = { value in
-                if cancelFlag.isCancelled { return }
-                let completed = totalBytes.map { Int64((Double($0) * value).rounded()) }
-                progress(.transfer(phase: .downloading, completedBytes: completed, totalBytes: totalBytes, fraction: value))
-            }
-            PHAssetResourceManager.default().writeData(for: resource, toFile: fileURL, options: options) { error in
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let resumeOnce = ResumeOnce()
+                let options = PHAssetResourceRequestOptions()
+                options.isNetworkAccessAllowed = true
+                options.progressHandler = { value in
+                    if cancelFlag.isCancelled { return }
+                    let completed = totalBytes.map { Int64((Double($0) * value).rounded()) }
+                    progress(.transfer(phase: .downloading, completedBytes: completed, totalBytes: totalBytes, fraction: value))
+                }
+                let requestID = PHAssetResourceManager.default().requestData(for: resource, options: options, dataReceivedHandler: { data in
+                    if cancelFlag.isCancelled { return }
+                    writer.append(data)
+                }, completionHandler: { error in
+                    if cancelFlag.isCancelled {
+                        resumeOnce.run { continuation.resume(throwing: VideoCompressionError.cancelled) }
+                        return
+                    }
+                    if let writeError = writer.error {
+                        resumeOnce.run { continuation.resume(throwing: writeError) }
+                        return
+                    }
+                    if let error {
+                        resumeOnce.run { continuation.resume(throwing: error) }
+                        return
+                    }
+                    resumeOnce.run { continuation.resume() }
+                })
+                requestBox.id = requestID
                 if cancelFlag.isCancelled {
-                    resumeOnce.run { continuation.resume(throwing: VideoCompressionError.cancelled) }
-                    return
+                    PHAssetResourceManager.default().cancelDataRequest(requestID)
                 }
-                if let error {
-                    resumeOnce.run { continuation.resume(throwing: error) }
-                    return
-                }
-                resumeOnce.run { continuation.resume() }
             }
+            try writer.finish()
+            try cancelFlag.throwIfCancelled()
+            return fileURL
+        } catch {
+            writer.close()
+            try? FileManager.default.removeItem(at: fileURL)
+            throw error
         }
-        try cancelFlag.throwIfCancelled()
-        return fileURL
     }
 
     private static func requestPhotoAVAsset(
@@ -1248,7 +1296,20 @@ enum VideoCompressionService {
         cancelFlag: CompressionCancelFlag,
         progress: @escaping @Sendable (CompressionProgress) -> Void
     ) async throws -> AVAsset {
-        try await withCheckedThrowingContinuation { continuation in
+        try cancelFlag.throwIfCancelled()
+        let requestBox = PhotoImageRequestBox()
+        let cancelPoll = Task {
+            while !Task.isCancelled {
+                if cancelFlag.isCancelled, let requestID = requestBox.id {
+                    PHImageManager.default().cancelImageRequest(requestID)
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        defer { cancelPoll.cancel() }
+
+        return try await withCheckedThrowingContinuation { continuation in
             let resumeOnce = ResumeOnce()
             let options = PHVideoRequestOptions()
             options.isNetworkAccessAllowed = true
@@ -1262,7 +1323,7 @@ enum VideoCompressionService {
                 let completed = totalBytes.map { Int64((Double($0) * value).rounded()) }
                 progress(.transfer(phase: .downloading, completedBytes: completed, totalBytes: totalBytes, fraction: value))
             }
-            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { avAsset, _, info in
+            let requestID = PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { avAsset, _, info in
                 if cancelFlag.isCancelled {
                     resumeOnce.run { continuation.resume(throwing: VideoCompressionError.cancelled) }
                     return
@@ -1277,6 +1338,10 @@ enum VideoCompressionService {
                 }
                 progress(.transfer(phase: .downloading, completedBytes: totalBytes, totalBytes: totalBytes, fraction: 1))
                 resumeOnce.run { continuation.resume(returning: AssetBox(avAsset).asset) }
+            }
+            requestBox.id = requestID
+            if cancelFlag.isCancelled {
+                PHImageManager.default().cancelImageRequest(requestID)
             }
         }
     }
@@ -1436,6 +1501,84 @@ private final class ICloudDownloadMonitor {
 private final class AssetBox: @unchecked Sendable {
     let asset: AVAsset
     init(_ asset: AVAsset) { self.asset = asset }
+}
+
+private final class PhotoDownloadWriter: @unchecked Sendable {
+    private let lock = NSLock()
+    private let handle: FileHandle
+    private var storedError: Error?
+
+    init(url: URL) throws {
+        handle = try FileHandle(forWritingTo: url)
+    }
+
+    var error: Error? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedError
+    }
+
+    func append(_ data: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard storedError == nil else { return }
+        do {
+            try handle.write(contentsOf: data)
+        } catch {
+            storedError = error
+        }
+    }
+
+    func finish() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try handle.close()
+        if let storedError {
+            throw storedError
+        }
+    }
+
+    func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        try? handle.close()
+    }
+}
+
+private final class PhotoDataRequestBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: PHAssetResourceDataRequestID?
+
+    var id: PHAssetResourceDataRequestID? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return stored
+        }
+        set {
+            lock.lock()
+            stored = newValue
+            lock.unlock()
+        }
+    }
+}
+
+private final class PhotoImageRequestBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: PHImageRequestID?
+
+    var id: PHImageRequestID? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return stored
+        }
+        set {
+            lock.lock()
+            stored = newValue
+            lock.unlock()
+        }
+    }
 }
 
 private final class MetadataLoadBox: @unchecked Sendable {

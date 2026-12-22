@@ -452,6 +452,16 @@ struct InventoryQueryTests {
         #expect(FileManager.default.fileExists(atPath: preview.path) == false)
     }
 
+    @Test func cancelledCompressionIsRecognized() {
+        #expect(VideoCompressionError.isCancelled(VideoCompressionError.cancelled))
+        #expect(VideoCompressionError.isCancelled(CancellationError()))
+        #expect(VideoCompressionError.isCancelled(VideoCompressionError.notAVideo) == false)
+        let flag = CompressionCancelFlag()
+        #expect(flag.isCancelled == false)
+        flag.cancel()
+        #expect(flag.isCancelled)
+    }
+
     @Test func mkvFilesAreVideosEvenWhenTheSystemTypeIsUnknown() {
         let folder = URL(fileURLWithPath: "/tmp/Videos", isDirectory: true)
         let mkv = DriveInventoryService.fileURL(

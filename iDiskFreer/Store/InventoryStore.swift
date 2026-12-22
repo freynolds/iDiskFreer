@@ -49,6 +49,7 @@ final class InventoryStore {
     var nextDownloadProgress: CompressionProgress?
     var nextDownloadNote: String?
     var replaceDeleteCancelled = false
+    var isCancellingCompression = false
 
     let log = AppLog.shared
     private var previewPlayers: [ObjectIdentifier: AVPlayer] = [:]
@@ -56,7 +57,8 @@ final class InventoryStore {
     private var photosScanTask: Task<Void, Never>?
     private var filesScanTask: Task<Void, Never>?
     private var compressionBusy = false
-    private var compressionWaiters: [CheckedContinuation<Void, Never>] = []
+    private var compressionWaiters: [CheckedContinuation<Bool, Never>] = []
+    private var activeCancelFlag: CompressionCancelFlag?
     private var prefetchJob: PrefetchJob?
     private var prefetchedSources: [String: PrefetchedSource] = [:]
     private var consumedPrefetchIDs: Set<String> = []
@@ -334,22 +336,30 @@ final class InventoryStore {
             compressionQueueCount += 1
             let queued = CompressionProgress.queued("Waiting in the compression queue (\(compressionQueueCount) ahead)…")
             publish(queued, progress: progress)
-            await withCheckedContinuation { continuation in
+            let shouldContinue = await withCheckedContinuation { continuation in
                 compressionWaiters.append(continuation)
             }
             compressionQueueCount = max(compressionQueueCount - 1, 0)
+            if !shouldContinue {
+                throw VideoCompressionError.cancelled
+            }
         }
 
         compressionBusy = true
+        isCancellingCompression = false
         isCompressing = true
         compressionItemName = item.name
+        let cancelFlag = CompressionCancelFlag()
+        activeCancelFlag = cancelFlag
         defer {
             UIApplication.shared.isIdleTimerDisabled = false
             stayOnCompressionScreen = false
             isCompressing = false
+            isCancellingCompression = false
+            activeCancelFlag = nil
             compressionBusy = false
             if !compressionWaiters.isEmpty {
-                compressionWaiters.removeFirst().resume()
+                compressionWaiters.removeFirst().resume(returning: true)
             }
         }
 
@@ -361,16 +371,18 @@ final class InventoryStore {
         }
 
         publish(.checkingSpace(), progress: progress)
+        try cancelFlag.throwIfCancelled()
         deviceStorage = DeviceStorageService.currentSnapshot()
         if let message = CompressionSpaceCheck.blockMessage(for: item, availableBytes: deviceStorage?.availableBytes) {
             log.info("compress blocked for free space name=\(item.name) available=\(deviceStorage?.availableBytes ?? -1) needed=\(CompressionSpaceCheck.requiredBytes(for: item))")
             throw VideoCompressionError.insufficientSpace(message)
         }
+        try cancelFlag.throwIfCancelled()
 
         stayOnCompressionScreen = true
         UIApplication.shared.isIdleTimerDisabled = true
 
-        let cancelFlag = CompressionBackgroundService.shared.beginJob(title: item.name)
+        _ = CompressionBackgroundService.shared.beginJob(title: item.name, cancelFlag: cancelFlag)
         let background = await CompressionBackgroundService.shared.submitContinuedProcessing(
             title: item.name,
             subtitle: "Starting…"
@@ -383,6 +395,7 @@ final class InventoryStore {
             CompressionLiveActivityService.start(videoName: item.name, progress: compressionProgress)
             compressionBackgroundNote = message
         }
+        try cancelFlag.throwIfCancelled()
 
         do {
             let result = try await performCompression(
@@ -407,6 +420,7 @@ final class InventoryStore {
         cancelFlag: CompressionCancelFlag,
         progress: @escaping @Sendable (CompressionProgress) -> Void
     ) async throws -> CompressionResult {
+        try cancelFlag.throwIfCancelled()
         let asset: AVAsset
         var accessedFolder: URL?
         var photoIdentifier: String?
@@ -470,16 +484,38 @@ final class InventoryStore {
         let outputURL = AppCacheService.cacheDirectory
             .appendingPathComponent("compress-\(UUID().uuidString).mov")
         let originalSize = item.byteCount ?? 0
-        return try await VideoCompressionService.compress(
-            asset: asset,
-            originalByteCount: originalSize,
-            settings: settings,
-            outputURL: outputURL,
-            cancelFlag: cancelFlag,
-            photoLocalIdentifier: photoIdentifier,
-            originalURL: originalURL,
-            progress: progress
-        )
+        do {
+            return try await VideoCompressionService.compress(
+                asset: asset,
+                originalByteCount: originalSize,
+                settings: settings,
+                outputURL: outputURL,
+                cancelFlag: cancelFlag,
+                photoLocalIdentifier: photoIdentifier,
+                originalURL: originalURL,
+                progress: progress
+            )
+        } catch {
+            try? FileManager.default.removeItem(at: outputURL)
+            throw error
+        }
+    }
+
+    func cancelCompression(waitingInQueue: Bool) {
+        if waitingInQueue {
+            log.info("queued compression cancel requested")
+            let waiters = compressionWaiters
+            compressionWaiters.removeAll()
+            compressionQueueCount = 0
+            for waiter in waiters {
+                waiter.resume(returning: false)
+            }
+            return
+        }
+        log.info("compression cancel requested")
+        isCancellingCompression = true
+        activeCancelFlag?.cancel()
+        cancelPrefetch()
     }
 
     private func publish(_ progress: CompressionProgress, progress callback: @escaping @Sendable (CompressionProgress) -> Void) {

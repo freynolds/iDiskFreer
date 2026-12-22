@@ -34,14 +34,14 @@ final class CompressionBackgroundService: @unchecked Sendable {
         }
     }
 
-    func beginJob(title: String = "Compressing video") -> CompressionCancelFlag {
+    func beginJob(title: String = "Compressing video", cancelFlag: CompressionCancelFlag? = nil) -> CompressionCancelFlag {
         lock.lock()
-        cancelFlag = CompressionCancelFlag()
+        self.cancelFlag = cancelFlag ?? CompressionCancelFlag()
         lastProgress = .checkingSpace()
         currentTitle = title
         finishedSuccess = nil
         lock.unlock()
-        return cancelFlag
+        return self.cancelFlag
     }
 
     func submitContinuedProcessing(title: String, subtitle: String) async -> CompressionBackgroundOutcome {
