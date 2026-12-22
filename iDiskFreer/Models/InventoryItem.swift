@@ -114,7 +114,12 @@ struct InventoryItem: Identifiable, Hashable, Sendable {
     }
 
     var isCompressibleVideo: Bool {
-        kind == .video || kind == .videoFile || kind == .screenRecording
+        if kind == .video || kind == .videoFile || kind == .screenRecording {
+            return true
+        }
+        // A folder scan can leave an MKV or similar file as Other when the
+        // system type does not say it is a movie. The name still identifies it.
+        return source == .files && FileKindClassifier.isVideoFileName(name)
     }
 
     var dimensionsLabel: String? {
@@ -192,7 +197,24 @@ enum ByteFormatting {
 }
 
 enum FileKindClassifier {
+    /// Extensions whose system type is missing or is a dynamic type that does
+    /// not conform to movie. MKV is the common case on this device.
+    private static let videoExtensions: Set<String> = [
+        "mkv", "vob", "divx", "m1v", "hevc", "h264", "asf",
+    ]
+
+    static func isVideoFileName(_ name: String) -> Bool {
+        let ext = (name as NSString).pathExtension.lowercased()
+        guard !ext.isEmpty else { return false }
+        if videoExtensions.contains(ext) { return true }
+        guard let type = UTType(filenameExtension: ext) else { return false }
+        return type.conforms(to: .movie) || type.conforms(to: .video)
+    }
+
     static func kind(for url: URL, contentType: UTType?) -> InventoryKind {
+        if isVideoFileName(url.lastPathComponent) {
+            return .videoFile
+        }
         let type = contentType ?? UTType(filenameExtension: url.pathExtension)
         guard let type else { return .other }
 

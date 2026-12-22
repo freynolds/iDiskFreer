@@ -452,6 +452,29 @@ struct InventoryQueryTests {
         #expect(FileManager.default.fileExists(atPath: preview.path) == false)
     }
 
+    @Test func mkvFilesAreVideosEvenWhenTheSystemTypeIsUnknown() {
+        let folder = URL(fileURLWithPath: "/tmp/Videos", isDirectory: true)
+        let mkv = DriveInventoryService.fileURL(
+            folderURL: folder,
+            relativePath: "Clase 21 \"Compasión\".mkv"
+        )
+        #expect(FileKindClassifier.kind(for: mkv, contentType: nil) == .videoFile)
+        #expect(FileKindClassifier.kind(for: mkv, contentType: .data) == .videoFile)
+        #expect(FileKindClassifier.isVideoFileName("Reto de Meditación : 07 de Agosto .mkv"))
+
+        let alreadyScanned = sample(
+            name: "Clase 21 \"Compasión\".mkv",
+            kind: .other,
+            bytes: 10,
+            path: "Clase 21 \"Compasión\".mkv"
+        )
+        #expect(alreadyScanned.isCompressibleVideo)
+        #expect(CompressionBatch.videos(in: [alreadyScanned], selectedIDs: [alreadyScanned.id]).map(\.name) == [alreadyScanned.name])
+
+        let photo = sample(name: "shot", kind: .photo, bytes: 4)
+        #expect(photo.isCompressibleVideo == false)
+    }
+
     @Test func fileURLPreservesQuotesColonsAccentsAndTrailingSpaces() {
         let folder = URL(fileURLWithPath: "/tmp/Videos mama", isDirectory: true)
         let names = [

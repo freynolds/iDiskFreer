@@ -50,7 +50,7 @@ struct InventoryRow: View {
         if let identifier = item.photoLocalIdentifier {
             PhotoThumbnailView(localIdentifier: identifier)
         } else {
-            Image(systemName: item.kind.systemImage)
+            Image(systemName: item.isCompressibleVideo ? "video" : item.kind.systemImage)
                 .font(.title3)
                 .frame(width: 44, height: 44)
                 .background(Color.secondary.opacity(0.12))

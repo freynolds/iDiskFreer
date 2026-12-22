@@ -182,7 +182,7 @@ struct MediaPreviewView: View {
                 cachePreviewImage()
             }
 
-            if item.kind == .videoFile, item.cloudAvailability != .cloudOnly {
+            if item.isCompressibleVideo, item.cloudAvailability != .cloudOnly {
                 setPlayer(AVPlayer(url: fileURL))
                 status = image == nil
                     ? "Local video preview is ready to play. iCloud-only videos are not fully downloaded."
