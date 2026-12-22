@@ -74,7 +74,7 @@ struct BatchCompressionView: View {
         }
         .onAppear {
             store.isBatchCompressionPresented = true
-            store.log.info("batch compression opened count=\(items.count) skipped=\(skippedCount)")
+            store.log.info("batch compression opened count=\(items.count) skipped=\(skippedCount) names=\(items.map(\.name).joined(separator: ","))")
         }
     }
 

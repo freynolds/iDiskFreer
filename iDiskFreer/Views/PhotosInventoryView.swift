@@ -5,8 +5,7 @@ struct PhotosInventoryView: View {
     @State private var isSelecting = false
     @State private var selectedIDs: Set<String> = []
     @State private var confirmDelete = false
-    @State private var batchVideos: [InventoryItem] = []
-    @State private var showBatch = false
+    @State private var batchRequest: BatchCompressionRequest?
 
     var body: some View {
         @Bindable var store = store
@@ -36,9 +35,7 @@ struct PhotosInventoryView: View {
                     if isSelecting {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             Button("Compress") {
-                                batchVideos = selectedVideos
-                                store.isBatchCompressionPresented = true
-                                showBatch = true
+                                openBatch()
                             }
                             .disabled(selectedVideos.isEmpty || store.isCompressing)
                             Button("Delete", role: .destructive) {
@@ -76,13 +73,13 @@ struct PhotosInventoryView: View {
             } message: {
                 Text("Photos moves deleted items to Recently Deleted. Space is fully freed after Recently Deleted is emptied.")
             }
-            .fullScreenCover(isPresented: $showBatch, onDismiss: {
+            .fullScreenCover(item: $batchRequest, onDismiss: {
                 store.isBatchCompressionPresented = false
                 store.cancelPrefetch()
-            }) {
+            }) { request in
                 BatchCompressionView(
-                    items: batchVideos,
-                    skippedCount: max(selectedIDs.count - batchVideos.count, 0)
+                    items: request.items,
+                    skippedCount: request.skippedCount
                 )
                 .environment(store)
             }
@@ -190,6 +187,17 @@ struct PhotosInventoryView: View {
 
     private var selectedVideos: [InventoryItem] {
         CompressionBatch.videos(in: store.filteredPhotoItems, selectedIDs: selectedIDs)
+    }
+
+    private func openBatch() {
+        let request = CompressionBatch.request(in: store.filteredPhotoItems, selectedIDs: selectedIDs)
+        let skipped = CompressionBatch.skipped(in: store.filteredPhotoItems, selectedIDs: selectedIDs)
+        store.log.info("batch compress tapped source=photos selected=\(selectedIDs.count) videos=\(request.items.count) names=\(request.items.map(\.name).joined(separator: ","))")
+        for item in skipped {
+            store.log.info("batch compress skipped name=\(item.name) kind=\(item.kind.rawValue) source=\(item.source.rawValue)")
+        }
+        store.isBatchCompressionPresented = true
+        batchRequest = request
     }
 
     private var photoKinds: [InventoryKind] {

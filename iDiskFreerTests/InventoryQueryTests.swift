@@ -368,6 +368,22 @@ struct InventoryQueryTests {
         #expect(CompressionBatch.nextItem(in: videos, after: 2) == nil)
     }
 
+    @Test func batchRequestKeepsSelectedPhotoVideos() {
+        let items = [
+            sample(name: "DJI_0383.MP4", kind: .video, bytes: 52_500_000),
+            sample(name: "DJI_0347.MP4", kind: .video, bytes: 53_000_000),
+            sample(name: "DJI_0013.MP4", kind: .video, bytes: 53_000_000),
+            sample(name: "DJI_0272.MP4", kind: .video, bytes: 56_700_000),
+            sample(name: "shot", kind: .photo, bytes: 4),
+        ]
+        let request = CompressionBatch.request(
+            in: items,
+            selectedIDs: ["DJI_0383.MP4", "DJI_0347.MP4", "DJI_0013.MP4", "DJI_0272.MP4"]
+        )
+        #expect(request.items.map(\.name) == ["DJI_0383.MP4", "DJI_0347.MP4", "DJI_0013.MP4", "DJI_0272.MP4"])
+        #expect(request.skippedCount == 0)
+    }
+
     @Test func photosDeleteCancelIsRecognized() {
         let cancelled = NSError(
             domain: PHPhotosErrorDomain,
