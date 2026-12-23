@@ -71,6 +71,10 @@ enum AppCacheService {
                 continue
             }
             for child in children {
+                if isSystemCacheDatabase(child) {
+                    AppLog.nonisolatedInfo("cache clear left system cache database name=\(child.lastPathComponent)")
+                    continue
+                }
                 do {
                     try removeCacheItem(at: child, fileManager: fileManager)
                 } catch {
@@ -121,19 +125,19 @@ enum AppCacheService {
         return isMissingFile(underlying, depth: depth + 1)
     }
 
+    static func isSystemCacheDatabase(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        return name == "Cache.db" || name.hasPrefix("Cache.db-")
+    }
+
     private static func isOwnCache(_ url: URL) -> Bool {
         url.standardizedFileURL.path.hasPrefix(cacheDirectory.standardizedFileURL.path)
     }
 
     private static func measuredRoots() -> [URL] {
-        var roots: [URL] = []
-        if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
-            roots.append(caches)
-        } else {
-            roots.append(cacheDirectory)
-        }
-        roots.append(URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true))
-        return roots
+        // Only the app's own folder. The system URL cache database and the
+        // process temp directory can be open, and deleting them can close the app.
+        [cacheDirectory]
     }
 
     private static func measure(_ root: URL) -> AppCacheSnapshot {

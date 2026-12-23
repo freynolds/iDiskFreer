@@ -451,6 +451,10 @@ struct InventoryQueryTests {
         )
         #expect(AppCacheService.isMissingFile(vanished))
         #expect(AppCacheService.isMissingFile(NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXError.EBUSY.rawValue))) == false)
+        #expect(AppCacheService.isSystemCacheDatabase(URL(fileURLWithPath: "/tmp/Cache.db")))
+        #expect(AppCacheService.isSystemCacheDatabase(URL(fileURLWithPath: "/tmp/Cache.db-wal")))
+        #expect(AppCacheService.isSystemCacheDatabase(URL(fileURLWithPath: "/tmp/Cache.db-shm")))
+        #expect(AppCacheService.isSystemCacheDatabase(URL(fileURLWithPath: "/tmp/preview.jpg")) == false)
 
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("idiskfreer-cache-\(UUID().uuidString)", isDirectory: true)
