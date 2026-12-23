@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreLocation
 import CoreMedia
+import CoreVideo
 import Foundation
 import Photos
 import Testing
@@ -472,6 +473,54 @@ struct InventoryQueryTests {
         #expect(FileManager.default.fileExists(atPath: preview.path) == false)
     }
 
+    @Test func encodingUsesEveryCoreWhenTheVideoIsLongEnough() {
+        #expect(VideoCompressionService.encodingWorkerCount(durationSeconds: 2, processorCount: 8) == 1)
+        #expect(VideoCompressionService.encodingWorkerCount(durationSeconds: 30, processorCount: 8) == 8)
+        #expect(VideoCompressionService.encodingWorkerCount(durationSeconds: 10, processorCount: 8) == 5)
+        #expect(VideoCompressionService.encodingWorkerCount(durationSeconds: 30, processorCount: 1) == 1)
+
+        let ranges = VideoCompressionService.segmentRanges(
+            duration: CMTime(seconds: 10, preferredTimescale: 600),
+            parts: 4
+        )
+        #expect(ranges.count == 4)
+        #expect(ranges.first?.start == .zero)
+        #expect(abs((ranges.last?.end.seconds ?? 0) - 10) < 0.001)
+        for index in 1..<ranges.count {
+            #expect(ranges[index].start == ranges[index - 1].end)
+        }
+    }
+
+    @Test func parallelCompressionWritesTheFullVideo() async throws {
+        let cores = ProcessInfo.processInfo.activeProcessorCount
+        let expectedWorkers = cores > 1 ? 2 : 1
+        #expect(VideoCompressionService.encodingWorkerCount(durationSeconds: 5, processorCount: cores) == expectedWorkers)
+
+        let source = try makeSilentVideo(seconds: 5)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent("parallel-\(UUID().uuidString).mov")
+        defer { try? FileManager.default.removeItem(at: output) }
+        let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        let result = try await VideoCompressionService.compress(
+            asset: AVURLAsset(url: source),
+            originalByteCount: size,
+            settings: CompressionSettings(quality: .balanced, resolution: .original, audio: .automatic),
+            outputURL: output,
+            cancelFlag: CompressionCancelFlag(),
+            progress: { _ in }
+        )
+        #expect(result.compressedByteCount > 0)
+        let compressed = AVURLAsset(url: output)
+        let duration = try await compressed.load(.duration)
+        #expect(duration.seconds > 4.5)
+        #expect(duration.seconds < 5.5)
+        let tracks = try await compressed.loadTracks(withMediaType: .video)
+        #expect(tracks.count == 1)
+        let frameSize = try await tracks[0].load(.naturalSize)
+        #expect(Int(frameSize.width) == 320)
+        #expect(Int(frameSize.height) == 240)
+    }
+
     @Test func cancelledCompressionIsRecognized() {
         #expect(VideoCompressionError.isCancelled(VideoCompressionError.cancelled))
         #expect(VideoCompressionError.isCancelled(CancellationError()))
@@ -516,5 +565,60 @@ struct InventoryQueryTests {
             #expect(url.lastPathComponent == name)
             #expect(DriveInventoryService.relativePath(of: url, base: folder) == name)
         }
+    }
+
+    private func makeSilentVideo(seconds: Int) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("source-\(UUID().uuidString).mov")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(
+            mediaType: .video,
+            outputSettings: [
+                AVVideoCodecKey: AVVideoCodecType.h264,
+                AVVideoWidthKey: 320,
+                AVVideoHeightKey: 240,
+            ]
+        )
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 320,
+                kCVPixelBufferHeightKey as String: 240,
+            ]
+        )
+        writer.add(input)
+        guard writer.startWriting() else {
+            throw writer.error ?? VideoCompressionError.writerFailed("Could not start the test video.")
+        }
+        writer.startSession(atSourceTime: .zero)
+        let frames = seconds * 10
+        for frame in 0..<frames {
+            while !input.isReadyForMoreMediaData {
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferCreate(kCFAllocatorDefault, 320, 240, kCVPixelFormatType_32BGRA, nil, &buffer)
+            guard let buffer else {
+                throw VideoCompressionError.writerFailed("Could not create a test frame.")
+            }
+            CVPixelBufferLockBaseAddress(buffer, [])
+            if let base = CVPixelBufferGetBaseAddress(buffer) {
+                memset(base, Int32(frame % 255), CVPixelBufferGetDataSize(buffer))
+            }
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            let time = CMTime(value: CMTimeValue(frame), timescale: 10)
+            guard adaptor.append(buffer, withPresentationTime: time) else {
+                throw writer.error ?? VideoCompressionError.writerFailed("Could not write a test frame.")
+            }
+        }
+        input.markAsFinished()
+        let finished = DispatchSemaphore(value: 0)
+        writer.finishWriting { finished.signal() }
+        finished.wait()
+        guard writer.status == .completed else {
+            throw writer.error ?? VideoCompressionError.writerFailed("The test video was not written.")
+        }
+        return url
     }
 }

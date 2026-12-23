@@ -720,14 +720,47 @@ enum VideoCompressionService {
             audioSummary = "Keeping the original audio bitrate"
         }
 
+        let workers = encodingWorkerCount(durationSeconds: durationSeconds)
         AppLog.nonisolatedInfo(
-            "compress start codec=\(codec.name) buffer=\(layout.bufferWidth)x\(layout.bufferHeight) display=\(layout.displayWidth)x\(layout.displayHeight) bitrate=\(bitrate) audio=\(audioSummary)"
+            "compress start codec=\(codec.name) buffer=\(layout.bufferWidth)x\(layout.bufferHeight) display=\(layout.displayWidth)x\(layout.displayHeight) bitrate=\(bitrate) audio=\(audioSummary) workers=\(workers)"
         )
 
         if FileManager.default.fileExists(atPath: outputURL.path) {
             try FileManager.default.removeItem(at: outputURL)
         }
 
+        var encodedInParallel = false
+        if workers > 1 {
+            do {
+                try encodeInParallel(
+                    asset: asset,
+                    videoTrack: videoTrack,
+                    audioTrack: audioTrack,
+                    metadataTracks: metadataTracks,
+                    layout: layout,
+                    codec: codec,
+                    bitrate: bitrate,
+                    frameRate: frameRate,
+                    targetAudioBitrate: targetAudioBitrate,
+                    workers: workers,
+                    outputURL: outputURL,
+                    cancelFlag: cancelFlag,
+                    photoLocalIdentifier: photoLocalIdentifier,
+                    originalURL: originalURL,
+                    progress: progress
+                )
+                encodedInParallel = true
+            } catch {
+                if cancelFlag.isCancelled || VideoCompressionError.isCancelled(error) {
+                    throw VideoCompressionError.cancelled
+                }
+                AppLog.nonisolatedError(
+                    "parallel encode failed, using one encoder: \(error.localizedDescription)"
+                )
+                try? FileManager.default.removeItem(at: outputURL)
+            }
+        }
+        if !encodedInParallel {
         let reader = try AVAssetReader(asset: asset)
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
         writer.metadata = preservedMetadata(from: asset, photoLocalIdentifier: photoLocalIdentifier)
@@ -750,10 +783,7 @@ enum VideoCompressionService {
                 AVVideoCodecKey: codec.codec,
                 AVVideoWidthKey: layout.bufferWidth,
                 AVVideoHeightKey: layout.bufferHeight,
-                AVVideoCompressionPropertiesKey: [
-                    AVVideoAverageBitRateKey: bitrate,
-                    AVVideoExpectedSourceFrameRateKey: frameRate > 0 ? frameRate : 30,
-                ],
+                AVVideoCompressionPropertiesKey: compressionProperties(bitrate: bitrate, frameRate: frameRate),
             ]
         )
         writerVideo.expectsMediaDataInRealTime = false
@@ -933,6 +963,7 @@ enum VideoCompressionService {
         }
         guard writer.status == .completed else {
             throw VideoCompressionError.writerFailed("The compressed video was not written.")
+        }
         }
 
         if let urlAsset = asset as? AVURLAsset {
@@ -1437,6 +1468,410 @@ enum VideoCompressionService {
         }
         let format = description as! CMAudioFormatDescription
         return CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee.mFormatID
+    }
+
+    static func encodingWorkerCount(
+        durationSeconds: Double,
+        processorCount: Int = ProcessInfo.processInfo.activeProcessorCount
+    ) -> Int {
+        let cores = max(processorCount, 1)
+        guard cores > 1, durationSeconds >= 4 else { return 1 }
+        let segmentsThatStayLongEnough = max(Int(durationSeconds / 2), 1)
+        return min(cores, segmentsThatStayLongEnough)
+    }
+
+    static func segmentRanges(duration: CMTime, parts: Int) -> [CMTimeRange] {
+        guard parts > 1, duration.isNumeric, duration.seconds > 0 else {
+            return [CMTimeRange(start: .zero, duration: duration)]
+        }
+        let timescale = duration.timescale == 0 ? 600 : duration.timescale
+        let total = duration.seconds
+        return (0..<parts).map { index in
+            let startSeconds = total * Double(index) / Double(parts)
+            let endSeconds = index == parts - 1 ? total : total * Double(index + 1) / Double(parts)
+            let start = CMTime(seconds: startSeconds, preferredTimescale: timescale)
+            let end = CMTime(seconds: endSeconds, preferredTimescale: timescale)
+            return CMTimeRange(start: start, end: end)
+        }
+    }
+
+    private static func compressionProperties(bitrate: Int, frameRate: Float) -> [String: Any] {
+        [
+            AVVideoAverageBitRateKey: bitrate,
+            AVVideoExpectedSourceFrameRateKey: frameRate > 0 ? frameRate : 30,
+        ]
+    }
+
+    private static func encodeInParallel(
+        asset: AVAsset,
+        videoTrack: AVAssetTrack,
+        audioTrack: AVAssetTrack?,
+        metadataTracks: [AVAssetTrack],
+        layout: EncodedVideoLayout,
+        codec: VideoCodecChoice,
+        bitrate: Int,
+        frameRate: Float,
+        targetAudioBitrate: Int?,
+        workers: Int,
+        outputURL: URL,
+        cancelFlag: CompressionCancelFlag,
+        photoLocalIdentifier: String?,
+        originalURL: URL?,
+        progress: @escaping @Sendable (CompressionProgress) -> Void
+    ) throws {
+        let ranges = segmentRanges(duration: asset.duration, parts: workers)
+        let directory = outputURL.deletingLastPathComponent()
+        let segmentURLs = ranges.indices.map { index in
+            directory.appendingPathComponent("compress-part-\(UUID().uuidString)-\(index).mov")
+        }
+        let audioURL = directory.appendingPathComponent("compress-audio-\(UUID().uuidString).mov")
+        defer {
+            for url in segmentURLs + [audioURL] {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+
+        let stopFlag = CompressionCancelFlag()
+        let failure = CompressionFailure()
+        let group = DispatchGroup()
+        let progressLock = NSLock()
+        var finishedSegments = 0
+        let queue = DispatchQueue(label: "com.freynolds.iDiskFreer.compress.parallel", attributes: .concurrent)
+
+        for (index, range) in ranges.enumerated() {
+            group.enter()
+            queue.async {
+                defer { group.leave() }
+                do {
+                    let segmentAsset: AVAsset
+                    let segmentTrack: AVAssetTrack
+                    if let originalURL {
+                        let fresh = AVURLAsset(url: originalURL)
+                        guard let track = loadTrack(fresh, mediaType: .video) else {
+                            throw VideoCompressionError.noVideoTrack
+                        }
+                        segmentAsset = fresh
+                        segmentTrack = track
+                    } else {
+                        segmentAsset = asset
+                        segmentTrack = videoTrack
+                    }
+                    try encodeVideoSegment(
+                        asset: segmentAsset,
+                        videoTrack: segmentTrack,
+                        range: range,
+                        outputURL: segmentURLs[index],
+                        layout: layout,
+                        codec: codec,
+                        bitrate: bitrate,
+                        frameRate: frameRate,
+                        cancelFlag: cancelFlag,
+                        stopFlag: stopFlag
+                    )
+                    progressLock.lock()
+                    finishedSegments += 1
+                    let fraction = min(Double(finishedSegments) / Double(ranges.count), 0.99)
+                    progressLock.unlock()
+                    progress(.encoding(step: 3, of: 5, name: "Encoding video on \(workers) cores", fraction: fraction))
+                } catch {
+                    failure.store(error)
+                    stopFlag.cancel()
+                }
+            }
+        }
+
+        if let audioTrack, let targetAudioBitrate {
+            group.enter()
+            queue.async {
+                defer { group.leave() }
+                do {
+                    let audioAsset: AVAsset
+                    let freshAudioTrack: AVAssetTrack
+                    if let originalURL {
+                        let fresh = AVURLAsset(url: originalURL)
+                        guard let track = loadTrack(fresh, mediaType: .audio) else {
+                            throw VideoCompressionError.writerFailed("Could not read the audio track.")
+                        }
+                        audioAsset = fresh
+                        freshAudioTrack = track
+                    } else {
+                        audioAsset = asset
+                        freshAudioTrack = audioTrack
+                    }
+                    try encodeAudio(
+                        asset: audioAsset,
+                        audioTrack: freshAudioTrack,
+                        bitrate: targetAudioBitrate,
+                        outputURL: audioURL,
+                        cancelFlag: cancelFlag,
+                        stopFlag: stopFlag
+                    )
+                } catch {
+                    failure.store(error)
+                    stopFlag.cancel()
+                }
+            }
+        }
+
+        group.wait()
+        if cancelFlag.isCancelled {
+            throw VideoCompressionError.cancelled
+        }
+        if let error = failure.error {
+            throw error
+        }
+        let encodedAudioURL = targetAudioBitrate != nil && FileManager.default.fileExists(atPath: audioURL.path) ? audioURL : nil
+
+        progress(.encoding(step: 5, of: 5, name: "Joining the encoded pieces", fraction: 0.99))
+        try muxEncodedSegments(
+            segmentURLs: segmentURLs,
+            sourceAsset: asset,
+            audioTrack: targetAudioBitrate == nil ? audioTrack : nil,
+            encodedAudioURL: encodedAudioURL,
+            metadataTracks: metadataTracks,
+            transform: layout.transform,
+            outputURL: outputURL,
+            metadata: preservedMetadata(from: asset, photoLocalIdentifier: photoLocalIdentifier),
+            cancelFlag: cancelFlag
+        )
+        AppLog.nonisolatedInfo("parallel encode joined segments=\(segmentURLs.count) workers=\(workers)")
+    }
+
+    private static func encodeVideoSegment(
+        asset: AVAsset,
+        videoTrack: AVAssetTrack,
+        range: CMTimeRange,
+        outputURL: URL,
+        layout: EncodedVideoLayout,
+        codec: VideoCodecChoice,
+        bitrate: Int,
+        frameRate: Float,
+        cancelFlag: CompressionCancelFlag,
+        stopFlag: CompressionCancelFlag
+    ) throws {
+        if FileManager.default.fileExists(atPath: outputURL.path) {
+            try FileManager.default.removeItem(at: outputURL)
+        }
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = range
+        let readerVideo = AVAssetReaderTrackOutput(
+            track: videoTrack,
+            outputSettings: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            ]
+        )
+        readerVideo.alwaysCopiesSampleData = false
+        guard reader.canAdd(readerVideo) else {
+            throw VideoCompressionError.writerFailed("Could not read the video track.")
+        }
+        reader.add(readerVideo)
+
+        let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
+        let writerVideo = AVAssetWriterInput(
+            mediaType: .video,
+            outputSettings: [
+                AVVideoCodecKey: codec.codec,
+                AVVideoWidthKey: layout.bufferWidth,
+                AVVideoHeightKey: layout.bufferHeight,
+                AVVideoCompressionPropertiesKey: compressionProperties(bitrate: bitrate, frameRate: frameRate),
+            ]
+        )
+        writerVideo.expectsMediaDataInRealTime = false
+        writerVideo.transform = layout.transform
+        guard writer.canAdd(writerVideo) else {
+            throw VideoCompressionError.writerFailed("This device cannot write \(codec.name) video.")
+        }
+        writer.add(writerVideo)
+
+        guard reader.startReading() else {
+            throw reader.error ?? VideoCompressionError.writerFailed("Could not start reading the video.")
+        }
+        guard writer.startWriting() else {
+            throw writer.error ?? VideoCompressionError.writerFailed("Could not start writing the compressed video.")
+        }
+        writer.startSession(atSourceTime: range.start)
+
+        var wroteSample = false
+        while true {
+            if cancelFlag.isCancelled || stopFlag.isCancelled {
+                reader.cancelReading()
+                writer.cancelWriting()
+                throw cancelFlag.isCancelled ? VideoCompressionError.cancelled : (writer.error ?? VideoCompressionError.writerFailed("A video piece stopped before it finished."))
+            }
+            guard let sample = readerVideo.copyNextSampleBuffer() else { break }
+            let time = CMSampleBufferGetPresentationTimeStamp(sample)
+            if CMTimeCompare(time, range.start) < 0 { continue }
+            if CMTimeCompare(time, range.end) >= 0 { break }
+            while !writerVideo.isReadyForMoreMediaData {
+                if cancelFlag.isCancelled || stopFlag.isCancelled { break }
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+            if !writerVideo.append(sample) {
+                throw writer.error ?? VideoCompressionError.writerFailed("Could not write a compressed frame.")
+            }
+            wroteSample = true
+        }
+
+        writerVideo.markAsFinished()
+        let finish = DispatchSemaphore(value: 0)
+        writer.finishWriting { finish.signal() }
+        finish.wait()
+
+        if cancelFlag.isCancelled {
+            throw VideoCompressionError.cancelled
+        }
+        if let error = writer.error ?? reader.error {
+            throw error
+        }
+        guard wroteSample, writer.status == .completed else {
+            throw VideoCompressionError.writerFailed("A compressed video piece was not written.")
+        }
+    }
+
+    private static func encodeAudio(
+        asset: AVAsset,
+        audioTrack: AVAssetTrack,
+        bitrate: Int,
+        outputURL: URL,
+        cancelFlag: CompressionCancelFlag,
+        stopFlag: CompressionCancelFlag
+    ) throws {
+        if FileManager.default.fileExists(atPath: outputURL.path) {
+            try FileManager.default.removeItem(at: outputURL)
+        }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(
+            track: audioTrack,
+            outputSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsNonInterleaved: false,
+            ]
+        )
+        guard reader.canAdd(output) else {
+            throw VideoCompressionError.writerFailed("Could not read the audio track.")
+        }
+        reader.add(output)
+
+        let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
+        let input = AVAssetWriterInput(
+            mediaType: .audio,
+            outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 44_100,
+                AVNumberOfChannelsKey: 2,
+                AVEncoderBitRateKey: bitrate,
+            ]
+        )
+        guard writer.canAdd(input) else {
+            throw VideoCompressionError.writerFailed("Could not write the compressed audio.")
+        }
+        writer.add(input)
+        guard reader.startReading(), writer.startWriting() else {
+            throw writer.error ?? reader.error ?? VideoCompressionError.writerFailed("Could not start audio compression.")
+        }
+        writer.startSession(atSourceTime: .zero)
+
+        while let sample = output.copyNextSampleBuffer() {
+            if cancelFlag.isCancelled || stopFlag.isCancelled {
+                reader.cancelReading()
+                writer.cancelWriting()
+                throw VideoCompressionError.cancelled
+            }
+            while !input.isReadyForMoreMediaData {
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+            if !input.append(sample) {
+                throw writer.error ?? VideoCompressionError.writerFailed("Could not write compressed audio.")
+            }
+        }
+        input.markAsFinished()
+        let finish = DispatchSemaphore(value: 0)
+        writer.finishWriting { finish.signal() }
+        finish.wait()
+        guard writer.status == .completed else {
+            throw writer.error ?? VideoCompressionError.writerFailed("The compressed audio was not written.")
+        }
+    }
+
+    private static func muxEncodedSegments(
+        segmentURLs: [URL],
+        sourceAsset: AVAsset,
+        audioTrack: AVAssetTrack?,
+        encodedAudioURL: URL?,
+        metadataTracks: [AVAssetTrack],
+        transform: CGAffineTransform,
+        outputURL: URL,
+        metadata: [AVMetadataItem],
+        cancelFlag: CompressionCancelFlag
+    ) throws {
+        let composition = AVMutableComposition()
+        guard let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw VideoCompressionError.writerFailed("Could not join the compressed video pieces.")
+        }
+        var cursor = CMTime.zero
+        for url in segmentURLs {
+            try cancelFlag.throwIfCancelled()
+            let segment = AVURLAsset(url: url)
+            guard let segmentTrack = loadTrack(segment, mediaType: .video) else {
+                throw VideoCompressionError.writerFailed("A compressed video piece has no video track.")
+            }
+            let range = segmentTrack.timeRange
+            try videoTrack.insertTimeRange(range, of: segmentTrack, at: cursor)
+            cursor = CMTimeAdd(cursor, range.duration)
+        }
+        videoTrack.preferredTransform = transform
+
+        if let encodedAudioURL {
+            let audioAsset = AVURLAsset(url: encodedAudioURL)
+            if let sourceAudio = loadTrack(audioAsset, mediaType: .audio),
+               let compositionAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                try compositionAudio.insertTimeRange(sourceAudio.timeRange, of: sourceAudio, at: .zero)
+            }
+        } else if let audioTrack,
+                  let compositionAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            try compositionAudio.insertTimeRange(audioTrack.timeRange, of: audioTrack, at: .zero)
+        }
+
+        for track in metadataTracks {
+            guard let compositionMetadata = composition.addMutableTrack(withMediaType: .metadata, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                continue
+            }
+            try? compositionMetadata.insertTimeRange(track.timeRange, of: track, at: .zero)
+        }
+
+        if FileManager.default.fileExists(atPath: outputURL.path) {
+            try FileManager.default.removeItem(at: outputURL)
+        }
+        guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+            throw VideoCompressionError.writerFailed("Could not join the compressed video pieces.")
+        }
+        export.outputURL = outputURL
+        export.outputFileType = .mov
+        export.metadata = metadata
+        let finished = DispatchSemaphore(value: 0)
+        export.exportAsynchronously { finished.signal() }
+        while finished.wait(timeout: .now() + 0.2) == .timedOut {
+            if cancelFlag.isCancelled {
+                export.cancelExport()
+            }
+        }
+        try cancelFlag.throwIfCancelled()
+        guard export.status == .completed else {
+            throw export.error ?? VideoCompressionError.writerFailed("The compressed video pieces were not joined.")
+        }
+    }
+
+    private static func loadTrack(_ asset: AVAsset, mediaType: AVMediaType) -> AVAssetTrack? {
+        let semaphore = DispatchSemaphore(value: 0)
+        var loaded: AVAssetTrack?
+        asset.loadTracks(withMediaType: mediaType) { tracks, _ in
+            loaded = tracks?.first
+            semaphore.signal()
+        }
+        semaphore.wait()
+        return loaded
     }
 
     private static func finishInput(_ input: AVAssetWriterInput, group: DispatchGroup, done: CompressionFailure) {
