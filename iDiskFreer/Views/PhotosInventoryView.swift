@@ -74,6 +74,7 @@ struct PhotosInventoryView: View {
                 Text("Photos moves deleted items to Recently Deleted. Space is fully freed after Recently Deleted is emptied.")
             }
             .fullScreenCover(item: $batchRequest, onDismiss: {
+                store.log.info("batch compression closed")
                 store.isBatchCompressionPresented = false
                 store.cancelPrefetch()
             }) { request in

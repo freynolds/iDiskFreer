@@ -324,6 +324,7 @@ final class InventoryStore {
     func compress(
         item: InventoryItem,
         settings: CompressionSettings,
+        presentsStayScreen: Bool = true,
         progress: @escaping @Sendable (CompressionProgress) -> Void
     ) async throws -> CompressionResult {
         guard item.isCompressibleVideo else {
@@ -380,7 +381,7 @@ final class InventoryStore {
         }
         try cancelFlag.throwIfCancelled()
 
-        stayOnCompressionScreen = true
+        stayOnCompressionScreen = presentsStayScreen
         UIApplication.shared.isIdleTimerDisabled = true
 
         _ = CompressionBackgroundService.shared.beginJob(title: item.name, cancelFlag: cancelFlag)

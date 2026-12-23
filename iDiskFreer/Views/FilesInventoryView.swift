@@ -157,6 +157,7 @@ struct FilesInventoryView: View {
                 }
             }
             .fullScreenCover(item: $batchRequest, onDismiss: {
+                store.log.info("batch compression closed")
                 store.isBatchCompressionPresented = false
                 store.cancelPrefetch()
             }) { request in
