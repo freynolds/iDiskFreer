@@ -63,6 +63,8 @@ final class InventoryStore {
     private var prefetchJob: PrefetchJob?
     private var prefetchedSources: [String: PrefetchedSource] = [:]
     private var consumedPrefetchIDs: Set<String> = []
+    private var batchDownloadURLs: [String: URL] = [:]
+    private var activeCompressionSettings = CompressionSettings()
     private let bookmarkDefaultsKey = "iDiskFreer.driveFolderBookmark"
     private let folderNameDefaultsKey = "iDiskFreer.driveFolderName"
 
@@ -332,6 +334,7 @@ final class InventoryStore {
         }
         stopPreviewPlayback()
         compressionError = nil
+        activeCompressionSettings = settings
         log.info("compress requested name=\(item.name) quality=\(settings.quality.rawValue) size=\(settings.resolution.rawValue) audio=\(settings.audio.rawValue)")
 
         if compressionBusy {
@@ -375,8 +378,10 @@ final class InventoryStore {
         publish(.checkingSpace(), progress: progress)
         try cancelFlag.throwIfCancelled()
         deviceStorage = DeviceStorageService.currentSnapshot()
-        if let message = CompressionSpaceCheck.blockMessage(for: item, availableBytes: deviceStorage?.availableBytes) {
-            log.info("compress blocked for free space name=\(item.name) available=\(deviceStorage?.availableBytes ?? -1) needed=\(CompressionSpaceCheck.requiredBytes(for: item))")
+        let reservation = CompressionSpaceCheck.reservation(for: item, settings: settings)
+        log.info("compress space name=\(item.name) download=\(reservation.downloadBytes) compressed=\(reservation.compressedCopyBytes) margin=\(reservation.marginBytes) needed=\(reservation.totalBytes) fallback=\(reservation.fallbackNote ?? "none")")
+        if let message = CompressionSpaceCheck.blockMessage(for: item, availableBytes: deviceStorage?.availableBytes, settings: settings) {
+            log.info("compress blocked for free space name=\(item.name) available=\(deviceStorage?.availableBytes ?? -1) needed=\(reservation.totalBytes)")
             throw VideoCompressionError.insufficientSpace(message)
         }
         try cancelFlag.throwIfCancelled()
@@ -478,6 +483,7 @@ final class InventoryStore {
         } else {
             throw VideoCompressionError.sourceUnavailable
         }
+        rememberBatchDownload(originalURL, itemID: item.id)
         defer {
             accessedFolder?.stopAccessingSecurityScopedResource()
         }
@@ -713,11 +719,16 @@ final class InventoryStore {
         if prefetchJob?.itemID == item.id { return }
         cancelInFlightPrefetch()
         deviceStorage = DeviceStorageService.currentSnapshot()
-        if let message = CompressionSpaceCheck.blockMessage(for: item, availableBytes: deviceStorage?.availableBytes) {
+        let reservation = CompressionSpaceCheck.reservation(for: item, settings: activeCompressionSettings)
+        if let message = CompressionSpaceCheck.blockMessage(
+            for: item,
+            availableBytes: deviceStorage?.availableBytes,
+            settings: activeCompressionSettings
+        ) {
             nextDownloadItemName = item.name
             nextDownloadProgress = nil
             nextDownloadNote = message
-            log.info("prefetch skipped for free space name=\(item.name)")
+            log.info("prefetch skipped for free space name=\(item.name) needed=\(reservation.totalBytes) fallback=\(reservation.fallbackNote ?? "none")")
             return
         }
 
@@ -755,6 +766,39 @@ final class InventoryStore {
         prefetchedSources.removeAll()
         consumedPrefetchIDs.removeAll()
         clearNextDownloadDisplay()
+    }
+
+    func releaseFinishedBatchDownload(for item: InventoryItem, keeping next: InventoryItem?) {
+        guard let url = batchDownloadURLs.removeValue(forKey: item.id) else { return }
+        var kept: [URL] = []
+        if let next {
+            if let nextURL = batchDownloadURLs[next.id] {
+                kept.append(nextURL)
+            }
+            if let ready = prefetchedSources[next.id] {
+                kept.append(ready.url)
+            }
+        }
+        guard BatchDownloadCleanup.shouldDelete(finishedURL: url, keeping: kept) else {
+            log.info("kept downloaded cache file name=\(item.name) path=\(url.lastPathComponent)")
+            return
+        }
+        try? FileManager.default.removeItem(at: url)
+        refreshCacheSize()
+        log.info("deleted finished batch download name=\(item.name) path=\(url.lastPathComponent) keptNext=\(next?.name ?? "none")")
+    }
+
+    func releaseBatchDownloads() {
+        let kept = Set(prefetchedSources.values.map(\.url.standardizedFileURL.path))
+        for (itemID, url) in batchDownloadURLs {
+            if kept.contains(url.standardizedFileURL.path) { continue }
+            if BatchDownloadCleanup.shouldDelete(finishedURL: url, keeping: []) {
+                try? FileManager.default.removeItem(at: url)
+                log.info("deleted batch download on close id=\(itemID) path=\(url.lastPathComponent)")
+            }
+        }
+        batchDownloadURLs.removeAll()
+        refreshCacheSize()
     }
 
     func deleteOriginalPhoto(_ item: InventoryItem, prefetching next: InventoryItem? = nil) async -> Bool {
@@ -886,8 +930,14 @@ final class InventoryStore {
         }
         prefetchJob = nil
         prefetchedSources[itemID] = source
+        rememberBatchDownload(source.url, itemID: itemID)
         nextDownloadItemName = name
         nextDownloadNote = "\(name) is downloaded and waiting to compress."
+    }
+
+    private func rememberBatchDownload(_ url: URL?, itemID: String) {
+        guard isBatchCompressionPresented, let url, AppCacheService.contains(url) else { return }
+        batchDownloadURLs[itemID] = url
     }
 
     private func storePrefetchFailure(itemID: String, name: String, error: Error) {

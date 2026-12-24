@@ -130,6 +130,10 @@ enum AppCacheService {
         return name == "Cache.db" || name.hasPrefix("Cache.db-")
     }
 
+    static func contains(_ url: URL) -> Bool {
+        isOwnCache(url)
+    }
+
     private static func isOwnCache(_ url: URL) -> Bool {
         url.standardizedFileURL.path.hasPrefix(cacheDirectory.standardizedFileURL.path)
     }

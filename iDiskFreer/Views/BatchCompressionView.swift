@@ -226,9 +226,14 @@ struct BatchCompressionView: View {
     }
 
     private func advance() {
+        let finished = items.indices.contains(index) ? items[index] : nil
+        let next = CompressionBatch.nextItem(in: items, after: index)
         if let result {
             store.discardCompressedResult(result)
             self.result = nil
+        }
+        if let finished {
+            store.releaseFinishedBatchDownload(for: finished, keeping: next)
         }
         handledCount += 1
         index += 1

@@ -144,6 +144,17 @@ struct CompressionSaveProgress: Sendable, Equatable {
     }
 }
 
+struct CompressionSpaceReservation: Equatable, Sendable {
+    var downloadBytes: Int64
+    var compressedCopyBytes: Int64
+    var marginBytes: Int64
+    var fallbackNote: String?
+
+    var totalBytes: Int64 {
+        downloadBytes + compressedCopyBytes + marginBytes
+    }
+}
+
 enum CompressionSpaceCheck {
     static let safetyMarginBytes: Int64 = 200_000_000
     static let unknownOriginalFallbackBytes: Int64 = 1_073_741_824
@@ -159,24 +170,76 @@ enum CompressionSpaceCheck {
         item.byteCount ?? unknownOriginalFallbackBytes
     }
 
-    static func requiredBytes(for item: InventoryItem) -> Int64 {
+    static func reservation(
+        for item: InventoryItem,
+        settings: CompressionSettings = CompressionSettings()
+    ) -> CompressionSpaceReservation {
         let original = originalBytes(for: item)
         let download = needsDownload(item) ? original : 0
-        let compressedCopy = original
         let margin = max(safetyMarginBytes, original / 10)
-        return download + compressedCopy + margin
+        let estimate = CompressionEstimate.make(
+            metadata: .fromInventoryItem(item),
+            settings: settings,
+            codec: VideoCompressionService.preferredCodec()
+        )
+        if let estimated = estimate.estimatedByteCount, estimated > 0 {
+            return CompressionSpaceReservation(
+                downloadBytes: download,
+                compressedCopyBytes: estimated,
+                marginBytes: margin,
+                fallbackNote: nil
+            )
+        }
+
+        let compressedCopy = max(original / 2, 1)
+        let fallback: String
+        if item.byteCount == nil {
+            fallback = "The original size and the compressed size could not be estimated, so the download reserve uses 1 GB and the compressed-copy reserve uses half of that."
+        } else {
+            fallback = "The compressed size could not be estimated, so the compressed-copy reserve uses half the original size."
+        }
+        return CompressionSpaceReservation(
+            downloadBytes: download,
+            compressedCopyBytes: compressedCopy,
+            marginBytes: margin,
+            fallbackNote: fallback
+        )
     }
 
-    static func blockMessage(for item: InventoryItem, availableBytes: Int64?) -> String? {
-        let needed = requiredBytes(for: item)
+    static func requiredBytes(
+        for item: InventoryItem,
+        settings: CompressionSettings = CompressionSettings()
+    ) -> Int64 {
+        reservation(for: item, settings: settings).totalBytes
+    }
+
+    static func blockMessage(
+        for item: InventoryItem,
+        availableBytes: Int64?,
+        settings: CompressionSettings = CompressionSettings()
+    ) -> String? {
+        let reservation = reservation(for: item, settings: settings)
+        let needed = reservation.totalBytes
         guard let availableBytes else {
             return "iDiskFreer could not read free space on this iPhone. Remove items from the phone before using compression."
         }
         guard availableBytes < needed else { return nil }
-        return """
+        var message = """
         This iPhone does not have enough free space to download this video and hold the compressed copy. \
         Compression needs about \(ByteFormatting.string(for: needed)), and about \(ByteFormatting.string(for: availableBytes)) is free. \
         Remove items from the phone before using compression.
         """
+        if let fallback = reservation.fallbackNote {
+            message += " \(fallback)"
+        }
+        return message
+    }
+}
+
+enum BatchDownloadCleanup {
+    static func shouldDelete(finishedURL: URL, keeping keptURLs: [URL]) -> Bool {
+        guard AppCacheService.contains(finishedURL) else { return false }
+        let finished = finishedURL.standardizedFileURL.path
+        return keptURLs.contains { $0.standardizedFileURL.path == finished } == false
     }
 }

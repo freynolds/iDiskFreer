@@ -76,6 +76,7 @@ struct PhotosInventoryView: View {
             .fullScreenCover(item: $batchRequest, onDismiss: {
                 store.log.info("batch compression closed")
                 store.isBatchCompressionPresented = false
+                store.releaseBatchDownloads()
                 store.cancelPrefetch()
             }) { request in
                 BatchCompressionView(

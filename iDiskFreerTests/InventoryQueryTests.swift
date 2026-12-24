@@ -286,10 +286,16 @@ struct InventoryQueryTests {
             path: "cloud.mov",
             cloudAvailability: .cloudOnly
         )
-        let needed = CompressionSpaceCheck.requiredBytes(for: cloud)
-        #expect(needed == 500_000_000 + 500_000_000 + 200_000_000)
+        let cloudReservation = CompressionSpaceCheck.reservation(for: cloud)
+        #expect(cloudReservation.downloadBytes == 500_000_000)
+        #expect(cloudReservation.compressedCopyBytes == 250_000_000)
+        #expect(cloudReservation.marginBytes == 200_000_000)
+        #expect(cloudReservation.fallbackNote?.contains("half the original size") == true)
+        let needed = cloudReservation.totalBytes
+        #expect(needed == 500_000_000 + 250_000_000 + 200_000_000)
         #expect(CompressionSpaceCheck.blockMessage(for: cloud, availableBytes: 800_000_000) != nil)
         #expect(CompressionSpaceCheck.blockMessage(for: cloud, availableBytes: needed) == nil)
+        #expect(CompressionSpaceCheck.blockMessage(for: cloud, availableBytes: 800_000_000)?.contains("half the original size") == true)
 
         let local = sample(
             name: "local.mov",
@@ -298,9 +304,76 @@ struct InventoryQueryTests {
             path: "local.mov",
             cloudAvailability: .local
         )
-        #expect(CompressionSpaceCheck.requiredBytes(for: local) == 500_000_000 + 200_000_000)
+        let localReservation = CompressionSpaceCheck.reservation(for: local)
+        #expect(localReservation.downloadBytes == 0)
+        #expect(localReservation.compressedCopyBytes == 250_000_000)
+        #expect(CompressionSpaceCheck.requiredBytes(for: local) == 250_000_000 + 200_000_000)
         #expect(CompressionSpaceCheck.blockMessage(for: local, availableBytes: 700_000_000) == nil)
-        #expect(CompressionSpaceCheck.blockMessage(for: local, availableBytes: 600_000_000) != nil)
+        #expect(CompressionSpaceCheck.blockMessage(for: local, availableBytes: 400_000_000) != nil)
+    }
+
+    @Test func freeSpaceCheckUsesEstimatedCompressedSize() {
+        let item = InventoryItem(
+            id: "clip",
+            source: .photos,
+            name: "clip.mov",
+            kind: .video,
+            byteCount: 1_000_000_000,
+            createdAt: now,
+            modifiedAt: now,
+            duration: 60,
+            pixelWidth: 3840,
+            pixelHeight: 2160,
+            isFavorite: false,
+            cloudAvailability: .cloudOnly,
+            relativePath: nil,
+            photoLocalIdentifier: "clip",
+            fileURLString: nil,
+            recordingDevice: nil
+        )
+        var settings = CompressionSettings()
+        settings.quality = .balanced
+        settings.resolution = .p1080
+        settings.audio = .automatic
+        let estimate = CompressionEstimate.make(
+            metadata: .fromInventoryItem(item),
+            settings: settings,
+            codec: VideoCompressionService.preferredCodec()
+        )
+        let estimated = estimate.estimatedByteCount ?? 0
+        #expect(estimated > 0)
+        #expect(estimated < 200_000_000)
+
+        let reservation = CompressionSpaceCheck.reservation(for: item, settings: settings)
+        #expect(reservation.fallbackNote == nil)
+        #expect(reservation.downloadBytes == 1_000_000_000)
+        #expect(reservation.compressedCopyBytes == estimated)
+        #expect(reservation.marginBytes == 200_000_000)
+        #expect(reservation.totalBytes == 1_000_000_000 + estimated + 200_000_000)
+
+        let oldReserve = 1_000_000_000 + 1_000_000_000 + 200_000_000
+        let available = reservation.totalBytes
+        #expect(available < oldReserve)
+        #expect(CompressionSpaceCheck.blockMessage(for: item, availableBytes: available, settings: settings) == nil)
+    }
+
+    @Test func finishedBatchDownloadIsDeletedAndTheNextDownloadIsKept() throws {
+        AppCacheService.prepare()
+        let finished = AppCacheService.cacheDirectory.appendingPathComponent("compress-source-finished.mov")
+        let next = AppCacheService.cacheDirectory.appendingPathComponent("compress-source-next.mov")
+        let original = FileManager.default.temporaryDirectory.appendingPathComponent("user-original.mov")
+        try Data("finished".utf8).write(to: finished)
+        try Data("next".utf8).write(to: next)
+        try Data("original".utf8).write(to: original)
+        defer {
+            try? FileManager.default.removeItem(at: finished)
+            try? FileManager.default.removeItem(at: next)
+            try? FileManager.default.removeItem(at: original)
+        }
+
+        #expect(BatchDownloadCleanup.shouldDelete(finishedURL: finished, keeping: [next]))
+        #expect(BatchDownloadCleanup.shouldDelete(finishedURL: next, keeping: [next]) == false)
+        #expect(BatchDownloadCleanup.shouldDelete(finishedURL: original, keeping: []) == false)
     }
 
     @Test func iso6709KeepsLatitudeLongitudeAndAltitude() {
