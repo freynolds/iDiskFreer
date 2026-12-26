@@ -382,14 +382,16 @@ struct InventoryQueryTests {
             sample(name: "IMG_0002.MOV", kind: .video, bytes: 20),
         ]
         let folder = [
-            sample(name: "dji_0001.mp4", kind: .videoFile, bytes: 10, path: "Clips/dji_0001.mp4"),
-            sample(name: "DJI_0003.MP4", kind: .videoFile, bytes: 30, path: "Clips/DJI_0003.MP4"),
+            sample(name: "dji_0001.mp4", kind: .videoFile, bytes: 10, path: "dji_0001.mp4"),
+            sample(name: "DJI_0003.MP4", kind: .videoFile, bytes: 30, path: "DJI_0003.MP4"),
             sample(name: "notes.txt", kind: .document, bytes: 4, path: "notes.txt"),
+            sample(name: "IMG_0002.MOV", kind: .videoFile, bytes: 20, path: "Clips/IMG_0002.MOV"),
         ]
         let result = PhotoFolderNameCheck.compare(folderItems: folder, photoItems: photos)
         #expect(result.folderFileCount == 3)
         #expect(result.matchCount == 1)
         #expect(result.missing.map(\.name) == ["DJI_0003.MP4", "notes.txt"])
+        #expect(PhotoFolderNameCheck.isDirectlyInSelectedFolder(folder[3]) == false)
     }
 
     @Test func iso6709KeepsLatitudeLongitudeAndAltitude() {

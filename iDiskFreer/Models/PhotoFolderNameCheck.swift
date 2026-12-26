@@ -8,6 +8,7 @@ struct PhotoFolderNameCheck: Equatable, Sendable {
     var missingCount: Int { missing.count }
 
     static func compare(folderItems: [InventoryItem], photoItems: [InventoryItem]) -> PhotoFolderNameCheck {
+        let directFiles = folderItems.filter(isDirectlyInSelectedFolder)
         var photoNames = Set<String>()
         photoNames.reserveCapacity(photoItems.count)
         for item in photoItems {
@@ -19,7 +20,7 @@ struct PhotoFolderNameCheck: Equatable, Sendable {
 
         var missing: [InventoryItem] = []
         var matchCount = 0
-        for item in folderItems {
+        for item in directFiles {
             let key = normalizedName(item.name)
             if !key.isEmpty, photoNames.contains(key) {
                 matchCount += 1
@@ -31,10 +32,17 @@ struct PhotoFolderNameCheck: Equatable, Sendable {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
         return PhotoFolderNameCheck(
-            folderFileCount: folderItems.count,
+            folderFileCount: directFiles.count,
             matchCount: matchCount,
             missing: missing
         )
+    }
+
+    static func isDirectlyInSelectedFolder(_ item: InventoryItem) -> Bool {
+        guard let relativePath = item.relativePath, !relativePath.isEmpty else {
+            return false
+        }
+        return relativePath.contains("/") == false
     }
 
     static func normalizedName(_ name: String) -> String {

@@ -10,7 +10,7 @@ struct PhotoFolderNameCheckView: View {
     var body: some View {
         List {
             Section {
-                Text("This compares the names already in the Files inventory with the names already in the Photos inventory. It does not download iCloud originals to read names. Letter case is ignored.")
+                Text("This compares files that sit directly in the selected folder with the names already in the Photos inventory. Files in subfolders are left out. It uses the names already in the inventories and does not download iCloud originals or scan nested folders again. Letter case is ignored.")
                     .foregroundStyle(.secondary)
                 if store.photosAccess == .limited {
                     Text("Limited Photos access only includes the items you selected, so a folder file can look missing when it is in Photos but outside that selection.")
@@ -48,7 +48,7 @@ struct PhotoFolderNameCheckView: View {
                 Section {
                     CopyableErrorView(
                         title: "Folder inventory is empty",
-                        message: "Scan the chosen folder first so the check can use the file names already in that inventory."
+                        message: "Scan the chosen folder first so the check can use the file names already in that inventory. The check then uses only files directly in the selected folder."
                     )
                     Button("Scan folder") {
                         Task { await store.scanSelectedFolder() }
@@ -76,11 +76,11 @@ struct PhotoFolderNameCheckView: View {
 
             if canShowResult {
                 Section("Result") {
-                    LabeledContent("Folder files", value: "\(result.folderFileCount)")
+                    LabeledContent("Files in the selected folder", value: "\(result.folderFileCount)")
                     LabeledContent("Matches in Photos", value: "\(result.matchCount)")
                     LabeledContent("Missing from Photos", value: "\(result.missingCount)")
                     if result.missingCount == 0 {
-                        Text("Every folder file name is in Photos.")
+                        Text("Every file directly in the selected folder has a name that is in Photos.")
                             .foregroundStyle(.secondary)
                     }
                 }
