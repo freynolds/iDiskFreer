@@ -41,6 +41,9 @@ struct OverviewView: View {
                     Button("Open Files") {
                         selectedTab = .files
                     }
+                    NavigationLink("Check folder names against Photos") {
+                        PhotoFolderNameCheckView()
+                    }
                 }
 
                 Section("This iPhone") {

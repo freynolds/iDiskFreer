@@ -376,6 +376,22 @@ struct InventoryQueryTests {
         #expect(BatchDownloadCleanup.shouldDelete(finishedURL: original, keeping: []) == false)
     }
 
+    @Test func folderNamesMissingFromPhotosAreListed() {
+        let photos = [
+            sample(name: "DJI_0001.MP4", kind: .video, bytes: 10),
+            sample(name: "IMG_0002.MOV", kind: .video, bytes: 20),
+        ]
+        let folder = [
+            sample(name: "dji_0001.mp4", kind: .videoFile, bytes: 10, path: "Clips/dji_0001.mp4"),
+            sample(name: "DJI_0003.MP4", kind: .videoFile, bytes: 30, path: "Clips/DJI_0003.MP4"),
+            sample(name: "notes.txt", kind: .document, bytes: 4, path: "notes.txt"),
+        ]
+        let result = PhotoFolderNameCheck.compare(folderItems: folder, photoItems: photos)
+        #expect(result.folderFileCount == 3)
+        #expect(result.matchCount == 1)
+        #expect(result.missing.map(\.name) == ["DJI_0003.MP4", "notes.txt"])
+    }
+
     @Test func iso6709KeepsLatitudeLongitudeAndAltitude() {
         let location = CLLocation(
             coordinate: CLLocationCoordinate2D(latitude: -34.6037, longitude: -58.3816),

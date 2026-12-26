@@ -25,6 +25,9 @@ struct FilesInventoryView: View {
                         isPickingFolder = true
                     }
                     if store.selectedFolderName != nil {
+                        NavigationLink("Check names against Photos") {
+                            PhotoFolderNameCheckView()
+                        }
                         Button("Rescan folder") {
                             Task { await store.scanSelectedFolder() }
                         }

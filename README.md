@@ -6,6 +6,7 @@ iDiskFreer is a native iPhone and iPad app that helps you see where storage is g
 
 - Asks for Photos access and inventories the photos and videos the system allows the app to see.
 - Lets you choose a folder in Files, then inventories that folder and its subfolders.
+- Compares the chosen folder’s file names with Photos and lists folder files whose names are missing from Photos, plus a count of matches. The check uses the names already in the inventories and does not download iCloud originals to read names. Open it from the Files tab with Check names against Photos, or from Overview with Check folder names against Photos.
 - Shows device capacity and free space for the iPhone itself.
 - Sorts and filters by size, type, date, name, and recording device. The device comes from the file name. A name that starts with DJI, such as `DJI_0001.MP4` or `DJI Mini 4 Pro_0001.MP4`, is grouped as that device. The app does not read camera metadata for this filter.
 - Summarizes known size by type, lists the largest items, and lists the top 5 recording devices.
@@ -98,7 +99,7 @@ On first launch:
 
 1. Open the **Photos** tab and allow access. Full access gives a complete library inventory. Limited access inventories only the items you select.
 2. Open the **Files** tab and choose a folder. Pick an iCloud Drive folder if you want that part of iCloud inventoried.
-3. Use the **Overview** tab to see Photos and Files first, including analysis progress, then size by type and the largest items. Open Photos or Open Files from those Overview sections.
+3. Use the **Overview** tab to see Photos and Files first, including analysis progress, then size by type and the largest items. Open Photos or Open Files from those Overview sections. To see which chosen-folder files are missing from Photos, open **Check names against Photos** on the Files tab, or **Check folder names against Photos** on Overview.
 4. Open an item to preview it, or tap **Select** to delete several items at once.
 5. Open a video to compress it. Choose quality and size, stay on the compression screen until it finishes, then review the original and compressed videos together. Replace the video, save both, or discard the compressed result.
 6. Use **Overview** to see the app cache at the end of the list. The app clears its temporary preview and compression files on launch. Previewing or compressing videos can add temporary files again, and Clear cache removes them.
